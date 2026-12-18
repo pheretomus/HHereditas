@@ -5,7 +5,8 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { SeqRecord } from '../types';
 import { parseSnapGene, writeSnapGene } from './snapgene';
 import { readPackets } from './snapgene-binary';
 import { compressXz, decompressXz } from './xz';
@@ -79,10 +80,17 @@ describe('ZTR and BGZF writers', () => {
 });
 
 describe.skipIf(!existsSync(TALED))('a SnapGene 8 file with history, reads and colours', () => {
-  const original = parseSnapGene(new Uint8Array(readFileSync(TALED)), { fileName: 'TALED.dna' });
-  const first = original.records[0];
-  const written = writeSnapGene(first);
-  const second = parseSnapGene(written, { fileName: 'TALED.dna' }).records[0];
+  // read in beforeAll: the body of a skipped suite still runs, and the file is absent on CI
+  let original: ReturnType<typeof parseSnapGene>;
+  let first: SeqRecord;
+  let written: Uint8Array;
+  let second: SeqRecord;
+  beforeAll(() => {
+    original = parseSnapGene(new Uint8Array(readFileSync(TALED)), { fileName: 'TALED.dna' });
+    first = original.records[0];
+    written = writeSnapGene(first);
+    second = parseSnapGene(written, { fileName: 'TALED.dna' }).records[0];
+  });
 
   it('reads without warnings and writes every kind of packet it read', () => {
     expect(original.warnings).toEqual([]);
