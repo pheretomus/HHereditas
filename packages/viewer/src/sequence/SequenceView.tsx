@@ -417,12 +417,13 @@ export function SequenceView(props: SequenceViewProps) {
       orfs: visibleOrfs,
       alignments: visibleAlignments,
       ends: record.ends,
+      strandColors: record.strandColors,
       showNumbers,
       coding,
       orfCoding,
       glyphXs,
     }),
-    [model, seq, topology, layoutFeatures, featureFills, featureStrokes, enzymes, layoutPrimers, primerAnnealed, primerTails, visibleOrfs, visibleAlignments, record.ends, showNumbers, coding, orfCoding, glyphXs],
+    [model, seq, topology, layoutFeatures, featureFills, featureStrokes, enzymes, layoutPrimers, primerAnnealed, primerTails, visibleOrfs, visibleAlignments, record.ends, record.strandColors, showNumbers, coding, orfCoding, glyphXs],
   );
 
   const hitBuckets = useMemo(() => bucketRangesByRow(searchHits, N, L, topology), [searchHits, N, L, topology]);

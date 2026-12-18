@@ -20,6 +20,8 @@ export interface Settings {
   enzymeDisplay: EnzymeDisplay;
   /** Enzymes shown when enzymeDisplay is 'custom'. */
   customEnzymes: string[];
+  /** Enzymes hidden one by one (SnapGene's Show or Hide Enzymes); kept per document in SnapGene files. */
+  hiddenEnzymes: string[];
   sidebarVisible: boolean;
   inspectorVisible: boolean;
   sidebarWidth: number | null;
@@ -36,6 +38,7 @@ export const RECENT_LIMIT = 10;
 export const DEFAULT_SETTINGS: Settings = {
   enzymeDisplay: 'unique',
   customEnzymes: [],
+  hiddenEnzymes: [],
   sidebarVisible: true,
   inspectorVisible: true,
   sidebarWidth: null,
@@ -81,6 +84,7 @@ export function parseSettings(json: string | null): Settings {
   return {
     enzymeDisplay: ENZYME_DISPLAYS.includes(raw.enzymeDisplay as EnzymeDisplay) ? (raw.enzymeDisplay as EnzymeDisplay) : d.enzymeDisplay,
     customEnzymes: Array.isArray(raw.customEnzymes) ? raw.customEnzymes.filter((x): x is string => typeof x === 'string') : [],
+    hiddenEnzymes: Array.isArray(raw.hiddenEnzymes) ? raw.hiddenEnzymes.filter((x): x is string => typeof x === 'string') : [],
     sidebarVisible: typeof raw.sidebarVisible === 'boolean' ? raw.sidebarVisible : d.sidebarVisible,
     inspectorVisible: typeof raw.inspectorVisible === 'boolean' ? raw.inspectorVisible : d.inspectorVisible,
     sidebarWidth: num(raw.sidebarWidth, 100, 1000),

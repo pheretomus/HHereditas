@@ -75,6 +75,11 @@
   white-space: pre;
 }
 
+/* a base the user coloured (SnapGene Color Bases): the colour is the fill set on the span */
+.coloredBase {
+  font-weight: var(--hh-weight-semibold);
+}
+
 .complement {
   /* Clearly lighter than the top strand but >= 4.5:1, also over the selection (light ~5.1:1 on
      white, ~4.7:1 on the focused selection; dark ~6.4:1 / ~4.8:1). --hh-seq-text-complement is

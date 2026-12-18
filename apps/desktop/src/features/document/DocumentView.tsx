@@ -4,7 +4,7 @@
  * for the annotation under the pointer and the selection.
  */
 import type { EnzymeSite, Orf, PrimerBindingSite, Range, SearchHit } from '@hhereditas/core';
-import { featureExtent, formatRange } from '@hhereditas/core';
+import { BASE_COLOR_NAMES, featureExtent, formatRange } from '@hhereditas/core';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -12,6 +12,9 @@ import {
   ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuTrigger,
+  ContextMenuSub,
+  ContextMenuSubTrigger,
+  ContextMenuSubContent,
 } from '@hhereditas/ui';
 import {
   CircularMap,
@@ -24,15 +27,16 @@ import {
   type MapTarget,
   type MapWidthChange,
   type SequenceViewProps,
+  strandColorCss,
 } from '@hhereditas/viewer';
-import { ArrowLeftToLine, ArrowRightToLine, Combine, Copy, Crosshair, FilePlus2, Pencil, Scissors, Tag, Trash2 } from 'lucide-react';
+import { ArrowLeftToLine, ArrowRightToLine, Combine, Copy, Crosshair, FilePlus2, Palette, Pencil, Scissors, Tag, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MainArea } from '../../shell';
 import { enzymeAliases } from '../../state/analysis';
 import type { DocumentState } from '../../state/documents';
 import { useSettings } from '../../state/settings';
 import { getActiveDocument, useApp } from '../../state/store';
-import { deleteFeatureCommand, deletePrimerCommand, openSelectionAsDocument, copySelection } from '../../app/commands';
+import { colorBasesCommand, deleteFeatureCommand, deletePrimerCommand, openSelectionAsDocument, copySelection } from '../../app/commands';
 import styles from './DocumentView.module.css';
 
 export interface DocumentLayerShow {
@@ -443,6 +447,21 @@ export function DocumentView({
         <ContextMenuItem icon={<Copy />} disabled={!hasBases} onSelect={() => copySelection()}>
           Copy Sequence
         </ContextMenuItem>
+        <ContextMenuSub>
+          <ContextMenuSubTrigger icon={<Palette />}>Color Bases</ContextMenuSubTrigger>
+          <ContextMenuSubContent>
+            {BASE_COLOR_NAMES.map((c) => (
+              <ContextMenuItem key={c} disabled={!hasBases} onSelect={() => colorBasesCommand(c)}>
+                <span className={styles.colorSwatch} style={{ background: strandColorCss(c) }} aria-hidden />
+                {c[0].toUpperCase() + c.slice(1)}
+              </ContextMenuItem>
+            ))}
+            <ContextMenuSeparator />
+            <ContextMenuItem disabled={!hasBases} onSelect={() => colorBasesCommand(null)}>
+              Remove Color
+            </ContextMenuItem>
+          </ContextMenuSubContent>
+        </ContextMenuSub>
         <ContextMenuItem icon={<FilePlus2 />} disabled={!hasBases} onSelect={() => openSelectionAsDocument()}>
           Open Selection as New Document
         </ContextMenuItem>

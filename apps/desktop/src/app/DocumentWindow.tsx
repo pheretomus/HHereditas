@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState, type RefObject } from 'react';
 import { SnapGeneWorkspace } from '../features/document/SnapGeneWorkspace';
 import { InspectorPane } from '../features/inspector/InspectorPane';
 import { useSelectionSummary, type DocumentSummary, type SidebarItemRef } from '../shell';
+import { useEnzymeSettingsSync } from './enzymeSettingsSync';
 import { useDisplayedSites, useOrfs, usePrimerSites, useSearchHits } from '../state/analysis';
 import { isDirty } from '../state/documents';
 import { useSettings } from '../state/settings';
@@ -51,7 +52,8 @@ export function DocumentWindow({ searchRef, searchQuery, onSearchQueryChange }: 
     () => (record && record.features.some((f) => f.type === 'source') ? { ...record, features: record.features.filter((f) => f.type !== 'source') } : record),
     [record],
   );
-  const enzymeSites = useDisplayedSites(record, settings.enzymeDisplay, settings.customEnzymes);
+  const enzymeSites = useDisplayedSites(record, settings.enzymeDisplay, settings.customEnzymes, settings.hiddenEnzymes);
+  useEnzymeSettingsSync(doc);
   const primerScan = usePrimerSites(record);
   const orfs = useOrfs(record, settings.showOrfs);
   const hits = useSearchHits(record, searchQuery);

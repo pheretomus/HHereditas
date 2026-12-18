@@ -113,20 +113,24 @@ export function displayedSites(record: SeqRecord, display: EnzymeDisplay, custom
   });
 }
 
-export function useDisplayedSites(record: SeqRecord | null, display: EnzymeDisplay, custom: readonly string[]): EnzymeSite[] {
+export function useDisplayedSites(record: SeqRecord | null, display: EnzymeDisplay, custom: readonly string[], hidden: readonly string[] = []): EnzymeSite[] {
   const seq = record?.seq;
   const topology = record?.topology;
   const ends = record?.ends;
   const molecule = record?.molecule;
   const customKey = custom.join(',');
+  const hiddenKey = hidden.join(',');
   return useMemo(() => {
     if (seq === undefined || !topology || !molecule) return [];
     try {
-      return displayedSites({ seq, topology, ends, molecule } as SeqRecord, display, customKey ? customKey.split(',') : []);
+      const sites = displayedSites({ seq, topology, ends, molecule } as SeqRecord, display, customKey ? customKey.split(',') : []);
+      if (!hiddenKey) return sites;
+      const hiddenSet = new Set(hiddenKey.split(','));
+      return sites.filter((s) => !hiddenSet.has(s.enzyme));
     } catch {
       return [];
     }
-  }, [seq, topology, ends, molecule, display, customKey]);
+  }, [seq, topology, ends, molecule, display, customKey, hiddenKey]);
 }
 
 export interface PrimerScan {

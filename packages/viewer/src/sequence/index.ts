@@ -55,3 +55,4 @@ export { buildCodingInfo, codonAtBase, codonRange, codonStartOffset } from './tr
 export type { CodingInfo } from './translation';
 export { codonToAminoAcid, translateFeatureLite, translateLite } from './translate-lite';
 export type { TranslateLiteOptions } from './translate-lite';
+export { strandColorCss } from './SequenceRow';

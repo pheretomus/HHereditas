@@ -33,6 +33,7 @@ import {
   sliceRange,
   tm,
   translate,
+  BASE_COLOR_NAMES,
 } from "@hhereditas/core";
 import {
   Button,
@@ -69,6 +70,7 @@ import {
   selectRange,
   type FeatureClickInfo,
   type MapWidthChange,
+  strandColorCss,
 } from "@hhereditas/viewer";
 import {
   AlignVerticalSpaceAround,
@@ -105,6 +107,7 @@ import {
   Trash2,
   Undo2,
   X,
+  Palette,
 } from "lucide-react";
 import {
   Fragment,
@@ -121,6 +124,7 @@ import {
   type RefObject,
 } from "react";
 import {
+  colorBasesCommand,
   copyPrimerCommand,
   copySelection,
   pastePrimerCommand,
@@ -1214,6 +1218,21 @@ export function SnapGeneWorkspace({
                   </MenuItem>
                 </MenuSubContent>
               </MenuSub>
+              <MenuSub>
+                <MenuSubTrigger icon={<Palette />}>Color Bases</MenuSubTrigger>
+                <MenuSubContent>
+                  {BASE_COLOR_NAMES.map((c) => (
+                    <MenuItem key={c} disabled={!hasBases} onSelect={() => colorBasesCommand(c)}>
+                      <span className={styles.colorSwatch} style={{ background: strandColorCss(c) }} aria-hidden />
+                      {c[0].toUpperCase() + c.slice(1)}
+                    </MenuItem>
+                  ))}
+                  <MenuSeparator />
+                  <MenuItem disabled={!hasBases} onSelect={() => colorBasesCommand(null)}>
+                    Remove Color
+                  </MenuItem>
+                </MenuSubContent>
+              </MenuSub>
               <MenuItem
                 icon={<ClipboardPaste />}
                 shortcut="Mod+V"
@@ -1460,6 +1479,12 @@ export function SnapGeneWorkspace({
               >
                 Show Enzymes on Map &amp; Sequence
               </MenuCheckboxItem>
+              <MenuItem
+                disabled={settings.hiddenEnzymes.length === 0}
+                onSelect={() => settings.update({ hiddenEnzymes: [] })}
+              >
+                Show Hidden Enzymes ({settings.hiddenEnzymes.length})
+              </MenuItem>
               <MenuItem
                 onSelect={() =>
                   app.openSheet("sequence-properties", {
@@ -2540,6 +2565,9 @@ export function SnapGeneWorkspace({
                 }}
                 onChooseEnzymes={() => app.openSheet("choose-enzymes")}
                 onDigest={() => app.openSheet("digest")}
+              onHideEnzyme={(name) =>
+                  settings.update({ hiddenEnzymes: [...settings.hiddenEnzymes, name] })
+                }
               />
             ) : subTab === "features" ? (
               <FeaturesTableView
@@ -3199,6 +3227,7 @@ function EnzymesTableView({
   onSelectSite,
   onChooseEnzymes,
   onDigest,
+  onHideEnzyme,
 }: {
   rows: Array<{ name: string; cuts: number[]; sites: EnzymeSite[] }>;
   enzymeSetName: string;
@@ -3207,6 +3236,7 @@ function EnzymesTableView({
   onSelectSite: (site: EnzymeSite) => void;
   onChooseEnzymes: () => void;
   onDigest: () => void;
+  onHideEnzyme: (name: string) => void;
 }) {
   return (
     <div className={styles.tableView}>
@@ -3263,6 +3293,17 @@ function EnzymesTableView({
                     }}
                   >
                     Show on Map
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="plain"
+                    title="Hide this enzyme (Enzymes > Show Hidden Enzymes brings it back)"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onHideEnzyme(r.name);
+                    }}
+                  >
+                    Hide
                   </Button>
                 </td>
               </tr>

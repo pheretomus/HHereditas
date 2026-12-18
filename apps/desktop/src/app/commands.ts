@@ -3,7 +3,7 @@
  * shortcuts (one implementation per command).
  */
 import type { Primer, SeqRecord } from '@hhereditas/core';
-import { annotateCommonFeatures, extractRange, normalizeDna, normalizeRange, sliceRange } from '@hhereditas/core';
+import { annotateCommonFeatures, extractRange, normalizeDna, normalizeRange, paintBases, sliceRange } from '@hhereditas/core';
 import { hasSelectedBases } from '@hhereditas/viewer';
 import { isDirty, type DocumentState } from '../state/documents';
 import { getActiveDocument, useApp } from '../state/store';
@@ -106,6 +106,27 @@ export async function pastePrimerCommand(): Promise<void> {
       ? { name: same.name, sequence: same.sequence, description: same.description, phosphorylated: same.phosphorylated }
       : { name: parsed.name, sequence: parsed.sequence },
   });
+}
+
+/**
+ * Colour the selected bases (SnapGene Edit > Color Bases) on the chosen strands, or remove their
+ * colour with `null`. The colours are shown in the sequence view and stored in SnapGene files.
+ */
+export function colorBasesCommand(color: string | null, strands: 'top' | 'bottom' | 'both' = 'both'): void {
+  const doc = getActiveDocument();
+  const app = useApp.getState();
+  if (!doc || !hasSelectedBases(doc.selection)) {
+    app.flash('Select bases first to colour them');
+    return;
+  }
+  const r = normalizeRange(doc.selection.range, doc.record.seq.length, doc.record.topology);
+  app.change((rec) => {
+    const strandColors = paintBases(rec.strandColors, r, color, strands, rec.topology, rec.seq.length);
+    const { strandColors: _old, ...rest } = rec;
+    return strandColors ? { ...rest, strandColors } : rest;
+  }, color === null ? 'Remove Base Colors' : 'Color Bases');
+  const n = r.end - r.start;
+  app.flash(color === null ? `Removed the colour of ${n.toLocaleString('en-US')} bases` : `Coloured ${n.toLocaleString('en-US')} bases ${color}`);
 }
 
 /** Open a record as a new, unsaved document. */

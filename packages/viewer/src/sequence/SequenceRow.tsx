@@ -3,7 +3,7 @@
  * features, translations, ORFs) is memoized per row; `RowBackdrop` (selection, search hits,
  * hover bands) and the caret are cheap and re-render with the selection.
  */
-import type { AlignedSequence, EnzymeSite, FragmentEnds, Orf, Topology } from '@hhereditas/core';
+import type { AlignedSequence, EnzymeSite, FragmentEnds, Orf, Topology, StrandColorRange, StrandColors } from '@hhereditas/core';
 import { complement, formatRange, iupacMatches, mod } from '@hhereditas/core';
 import { memo, type ReactNode } from 'react';
 import { FEATURE_LABEL_ON_FILL } from '../common/colors';
@@ -16,7 +16,53 @@ import { residueTitle, rowCodons } from './translation';
 import styles from './SequenceView.module.css';
 
 /** Everything a row needs besides its layout; memoized by the view. */
+/** CSS colour for a SnapGene base colour name (two-tone history names take their first colour). */
+export function strandColorCss(name: string): string {
+  const key = name.toLowerCase().split('-')[0].trim();
+  return STRAND_COLOR_CSS[key] ?? name;
+}
+
+const STRAND_COLOR_CSS: Record<string, string> = {
+  red: '#d7263d',
+  orange: '#e8820c',
+  green: '#2a9d3f',
+  blue: '#2a5bd7',
+  'light blue': '#3fa7e0',
+  purple: '#7a3ec9',
+  magenta: '#d12bb0',
+  brown: '#8a5a2b',
+  gray: '#8c8c8c',
+  grey: '#8c8c8c',
+  black: '#111111',
+  white: '#f4f4f4',
+};
+
+/** `text` (bases of a row from `start`) split into spans wherever a colour starts or ends. */
+function coloredSpans(text: string, start: number, ranges: readonly StrandColorRange[], L: number): Array<{ text: string; color?: string }> {
+  if (ranges.length === 0) return [{ text }];
+  const out: Array<{ text: string; color?: string }> = [];
+  let runStart = 0;
+  let runColor: string | undefined;
+  const colorAt = (i: number): string | undefined => {
+    for (const r of ranges) {
+      if ((i >= r.start && i < r.end) || (i + L >= r.start && i + L < r.end)) return r.color;
+    }
+    return undefined;
+  };
+  for (let k = 0; k <= text.length; k++) {
+    const c = k < text.length ? colorAt(start + k) : null;
+    if (k === text.length || c !== runColor) {
+      if (k > runStart) out.push(runColor === undefined ? { text: text.slice(runStart, k) } : { text: text.slice(runStart, k), color: runColor });
+      runStart = k;
+      runColor = c ?? undefined;
+    }
+  }
+  return out;
+}
+
 export interface RowRenderContext {
+  /** Bases the user coloured (SnapGene Color Bases), per strand. */
+  strandColors?: StrandColors;
   readonly model: RowModel;
   readonly seq: string;
   readonly topology: Topology;
@@ -636,12 +682,16 @@ export const RowContent = memo(function RowContent({
       {items}
       {n > 0 && (
         <text className={styles.bases} x={xs} y={strandBase}>
-          {top}
+          {ctx.strandColors?.top.length
+            ? coloredSpans(top, row.start, ctx.strandColors.top, L).map((s, i) => (s.color === undefined ? s.text : <tspan key={i} fill={strandColorCss(s.color)} className={styles.coloredBase}>{s.text}</tspan>))
+            : top}
         </text>
       )}
       {n > 0 && model.showComplement && (
         <text className={`${styles.bases} ${styles.complement}`} x={xs} y={complementBase}>
-          {bottom}
+          {ctx.strandColors?.bottom.length
+            ? coloredSpans(bottom, row.start, ctx.strandColors.bottom, L).map((s, i) => (s.color === undefined ? s.text : <tspan key={i} fill={strandColorCss(s.color)} className={styles.coloredBase}>{s.text}</tspan>))
+            : bottom}
         </text>
       )}
       {cuts && <path className={styles.cut} d={cuts} />}
