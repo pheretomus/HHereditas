@@ -1178,7 +1178,23 @@
       "UseCustomMapLabel": "1"
      },
      "organism": "Escherichia coli",
-     "sourceFormat": "snapgene"
+     "sourceFormat": "snapgene",
+     "references": [
+      {
+       "title": "Construction of improved M13 vectors.",
+       "authors": "Norrander J, Kempe T, Messing J",
+       "pubMedID": "6323249",
+       "journal": "Gene. 1983 Dec;26(1):101-6."
+      },
+      {
+       "type": "Journal Article",
+       "pubMedID": "17018144",
+       "journal": "<html><body><html><body>BMC Bioinformatics</body></html> 2006 Oct 3;7:427</body></html>",
+       "title": "<html><body>MICA: desktop software</body></html>",
+       "authors": "<html><body>Stokes WA, Glick BS.</body></html>",
+       "doi": "10.1186/1471-2105-7-427"
+      }
+     ]
     },
     "name": "notes_full",
     "primers": [],

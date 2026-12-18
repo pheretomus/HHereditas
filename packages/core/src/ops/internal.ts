@@ -6,7 +6,10 @@
  * (feature, segment, qualifier, primer, end, meta array/map) with its inputs, so callers
  * may freely mutate results without corrupting the document they came from.
  */
-import type { DnaEnd, Feature, FragmentEnds, MoleculeType, Primer, Qualifier, Range, RecordMeta, SeqRecord, Topology } from '../types';
+import { alignSequenceToReference } from '../io/snapgene-alignments';
+import type {
+  StrandColorRange,
+  StrandColors, DnaEnd, Feature, FragmentEnds, MoleculeType, Primer, Qualifier, Range, RecordMeta, SeqRecord, Topology } from '../types';
 import { normalizeDna } from '../seq/alphabet';
 import { newId } from '../seq/id';
 
@@ -238,6 +241,7 @@ export function rebuildRecord(
   features: Feature[],
   ends: FragmentEnds | undefined,
   primers: Primer[] = rec.primers.map(copyPrimer),
+  strandColors: StrandColors | undefined = rec.strandColors && copyStrandColors(rec.strandColors),
 ): SeqRecord {
   const out: SeqRecord = {
     id: rec.id,
@@ -251,5 +255,69 @@ export function rebuildRecord(
     meta: copyMeta(rec.meta),
   };
   if (ends !== undefined) out.ends = ends;
+  if (strandColors && (strandColors.top.length > 0 || strandColors.bottom.length > 0)) out.strandColors = strandColors;
+  if (rec.searchHistory && rec.searchHistory.length > 0) out.searchHistory = [...rec.searchHistory];
+  if (rec.history) out.history = rec.history;
+  if (rec.enzymeSettings) out.enzymeSettings = rec.enzymeSettings;
+  if (rec.siteCacheList) out.siteCacheList = rec.siteCacheList;
+  if (rec.foldingCache !== undefined && seq === rec.seq) out.foldingCache = rec.foldingCache;
+  if (rec.snapgeneDetails) {
+    // positions SnapGene stored (cleavage arrows) describe the old bases
+    const details = rec.snapgeneDetails;
+    out.snapgeneDetails =
+      seq === rec.seq && topology === rec.topology
+        ? details
+        : {
+            ...details,
+            features: Object.fromEntries(
+              Object.entries(details.features).map(([id, d]) => {
+                const { cleavageArrows: _dropped, ...attributes } = d.attributes;
+                return [id, { ...d, attributes }];
+              }),
+            ),
+          };
+  }
+  // Aligned reads stay with the molecule; after a change of the bases or topology they are aligned again
+  // (their positions describe the old sequence).
+  if (rec.alignedSequences && rec.alignedSequences.length > 0) {
+    out.alignedSequences =
+      seq === rec.seq && topology === rec.topology
+        ? rec.alignedSequences.map((a) => ({ ...a }))
+        : rec.alignedSequences.map((a) =>
+            alignSequenceToReference(seq, topology, {
+              id: a.id,
+              name: a.name,
+              sequence: a.sequence,
+              quality: a.quality,
+              trace: a.trace,
+              runDate: a.runDate,
+              isTrace: a.isTrace,
+              sortOrder: a.sortOrder,
+              visible: a.visible,
+              trimmedRange: a.trimmedRange,
+              manuallyTrimmed: a.manuallyTrimmed,
+            }),
+          );
+  }
   return out;
+}
+
+export function copyStrandColors(c: StrandColors): StrandColors {
+  return { top: c.top.map((r) => ({ ...r })), bottom: c.bottom.map((r) => ({ ...r })) };
+}
+
+/**
+ * Coloured bases as throw-away features (one per colour range, name = colour), so that the
+ * feature coordinate remapping of an edit applies to them; {@link colorsFromCarriers} reads them back.
+ */
+export function colorCarriers(colors: StrandColors | undefined): { top: Feature[]; bottom: Feature[] } {
+  const carrier = (r: StrandColorRange): Feature => ({ id: 'color', name: r.color, type: 'color', strand: 0, segments: [{ start: r.start, end: r.end }], qualifiers: [] });
+  return { top: (colors?.top ?? []).map(carrier), bottom: (colors?.bottom ?? []).map(carrier) };
+}
+
+export function colorsFromCarriers(top: readonly Feature[], bottom: readonly Feature[]): StrandColors | undefined {
+  const ranges = (list: readonly Feature[]): StrandColorRange[] =>
+    list.flatMap((f) => f.segments.filter((s) => s.end > s.start).map((s) => ({ start: s.start, end: s.end, color: f.name })));
+  const out = { top: ranges(top), bottom: ranges(bottom) };
+  return out.top.length > 0 || out.bottom.length > 0 ? out : undefined;
 }

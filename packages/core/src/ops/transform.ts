@@ -6,11 +6,13 @@
  * them. Coordinates follow types.ts (0-based half-open; origin-crossing ranges have end > L on
  * circular molecules). Circular results never carry `ends`.
  */
-import type { DnaEnd, Feature, FragmentEnds, Primer, Range, SeqRecord, Strand, Topology } from '../types';
+import type { DnaEnd, Feature, FragmentEnds, Primer, Range, SeqRecord, Strand, StrandColorRange, Topology } from '../types';
 import { reverseComplement } from '../seq/alphabet';
 import { newId } from '../seq/id';
 import { formatRange, mod, sliceRange } from '../seq/range';
 import {
+  colorCarriers,
+  colorsFromCarriers,
   assertInteger,
   checkRange,
   copyEnd,
@@ -247,7 +249,11 @@ export function rotateOrigin(rec: SeqRecord, newOrigin: number): SeqRecord {
     if (hasPositionalQualifiers(f.qualifiers)) g.qualifiers = remapPositionalQualifiers(f.qualifiers, map);
     return g;
   });
-  return rebuildRecord(rec, rec.seq.slice(k) + rec.seq.slice(0, k), 'circular', features, undefined);
+  const colors = rec.strandColors && {
+    top: rec.strandColors.top.map((r) => ({ ...r, ...(L === 0 ? {} : shift(r)) })),
+    bottom: rec.strandColors.bottom.map((r) => ({ ...r, ...(L === 0 ? {} : shift(r)) })),
+  };
+  return rebuildRecord(rec, rec.seq.slice(k) + rec.seq.slice(0, k), 'circular', features, undefined, undefined, colors);
 }
 
 // ---------------------------------------------------------------------------
@@ -318,7 +324,14 @@ export function reverseComplementRecord(rec: SeqRecord): SeqRecord {
   // The complement table pairs A with T; an RNA record written with U pairs it with U.
   const uracil = writesUracil(rec.molecule, rec.seq);
   const seq = uracil ? withUracil(reverseComplement(rec.seq), true) : reverseComplement(rec.seq);
-  return rebuildRecord(rec, seq, rec.topology, features, ends);
+  // the top strand becomes the bottom strand, read the other way round
+  const mirror = (r: StrandColorRange): StrandColorRange => {
+    const len = r.end - r.start;
+    const start = ring ? mod(L - r.end, L) : L - r.end;
+    return { ...r, start, end: start + len };
+  };
+  const colors = rec.strandColors && { top: rec.strandColors.bottom.map(mirror), bottom: rec.strandColors.top.map(mirror) };
+  return rebuildRecord(rec, seq, rec.topology, features, ends, undefined, colors);
 }
 
 // ---------------------------------------------------------------------------
@@ -355,7 +368,9 @@ export function setTopology(rec: SeqRecord, topology: Topology): SeqRecord {
           );
     return rebuildRecord(rec, rec.seq, 'circular', features, undefined);
   }
-  return rebuildRecord(rec, rec.seq, 'linear', openFeaturesAtOrigin(rec.features, L), undefined);
+  const carriers = colorCarriers(rec.strandColors);
+  const colors = colorsFromCarriers(openFeaturesAtOrigin(carriers.top, L), openFeaturesAtOrigin(carriers.bottom, L));
+  return rebuildRecord(rec, rec.seq, 'linear', openFeaturesAtOrigin(rec.features, L), undefined, undefined, colors);
 }
 
 // ---------------------------------------------------------------------------

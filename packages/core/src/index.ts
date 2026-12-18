@@ -11,3 +11,4 @@ export * from './primers';
 export * from './ops';
 export * from './gel';
 export * from './cloning';
+export * from './seq/strand-colors';

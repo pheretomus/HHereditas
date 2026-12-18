@@ -32,6 +32,8 @@ import type { EditPlan } from './remap';
 import { planEdit, remapFeaturesWithPlan } from './remap';
 import {
   cleanBases,
+  colorCarriers,
+  colorsFromCarriers,
   copyFeature,
   inAlphabetOf,
   openFeaturesAtOrigin,
@@ -133,7 +135,9 @@ function applyEdit(rec: SeqRecord, plan: EditPlan, payload: Payload): SeqRecord 
     new Set(rec.features.map((f) => f.id)),
   );
   const ends = rec.topology === 'linear' && rec.ends !== undefined ? remapEnds(rec.ends, plan) : undefined;
-  return rebuildRecord(rec, seq, rec.topology, [...kept, ...carried], ends);
+  const carriers = colorCarriers(rec.strandColors);
+  const colors = colorsFromCarriers(remapFeaturesWithPlan(carriers.top, plan), remapFeaturesWithPlan(carriers.bottom, plan));
+  return rebuildRecord(rec, seq, rec.topology, [...kept, ...carried], ends, undefined, colors);
 }
 
 /**

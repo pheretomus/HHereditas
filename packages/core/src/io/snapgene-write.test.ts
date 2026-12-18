@@ -29,7 +29,6 @@ import {
 const NOW = new Date(Date.UTC(2026, 9, 8, 7, 5, 3));
 
 /** Writer warning for the reference summary that the reader keeps in meta.extras.References. */
-const REFERENCES_NOT_WRITTEN = 'The references (meta.extras.References) were not written: only a text summary of them is kept, which a SnapGene file cannot store.';
 
 function packetsOf(data: Uint8Array): Array<{ type: number; text: string; payload: Uint8Array }> {
   const scan = readPackets(data);
@@ -87,7 +86,7 @@ describe('writeSnapGene: file layout', () => {
   const packets = packetsOf(data);
 
   it('writes the packets in SnapGene order with a 15/19 DNA cookie', () => {
-    expect(packets.map((p) => p.type)).toEqual([0x09, 0x00, 0x11, 0x08, 0x0a, 0x05, 0x06, 0x1c, 0x0e]);
+    expect(packets.map((p) => p.type)).toEqual([0x09, 0x00, 0x11, 0x08, 0x0a, 0x05, 0x06, 0x0d, 0x0e, 0x1c]);
     expect(Array.from(packets[0].payload)).toEqual([...'SnapGene'].map((c) => c.charCodeAt(0)).concat([0, 1, 0, 15, 0, 19]));
     expect(Array.from(data.subarray(0, 5))).toEqual([0x09, 0, 0, 0, 14]);
   });
@@ -99,8 +98,11 @@ describe('writeSnapGene: file layout', () => {
 
   it('writes the constant packets of recent SnapGene versions', () => {
     expect(packets[2].text).toBe('<AlignableSequences trimStringency="Medium"/>');
-    expect(packets[7].text).toBe('<?xml version="1.0"?><EnzymeVisibilities vals=""/>\n');
+    expect(packets[7].payload).toHaveLength(345); // enzyme settings block: "Unique 6+ Cutters", 75-codon ORFs, circular
+    expect(packets[7].text.slice(0x12, 0x12 + 17)).toBe('Unique 6+ Cutters');
+    expect(packets[7].payload[0xaa]).toBe(0);
     expect(packets[8].text).toBe('<?xml version="1.0"?><CustomEnzymeSets/>\n');
+    expect(packets[9].text).toBe('<?xml version="1.0"?><EnzymeVisibilities vals=""/>\n');
   });
 
   it('writes the sequence properties', () => {
@@ -169,7 +171,7 @@ describe('writeSnapGene: file layout', () => {
 
   it('omits the features packet when there are no features', () => {
     const types = packetsOf(writeSnapGene(makeRecord({ seq: 'ACGT' }), { now: NOW })).map((p) => p.type);
-    expect(types).toEqual([0x09, 0x00, 0x11, 0x08, 0x05, 0x06, 0x1c, 0x0e]);
+    expect(types).toEqual([0x09, 0x00, 0x11, 0x08, 0x05, 0x06, 0x0d, 0x0e, 0x1c]);
   });
 
   it('rejects records it cannot write', () => {
@@ -293,7 +295,8 @@ describe('writeSnapGene: round trips', () => {
       meta: { accession: 'L09137', organism: 'synthetic construct', comments: ['first line\nsecond <line> & more'] },
     });
     const back = roundTrip(record);
-    expect(back.primers.map(({ id, ...p }) => p)).toEqual(record.primers.map(({ id, ...p }) => p));
+    expect(back.primers.map(({ id, dateAdded, ...p }) => p)).toEqual(record.primers.map(({ id, ...p }) => p));
+    expect(back.primers.every((p) => p.dateAdded === '2026-10-08T07:05:03Z')).toBe(true);
     expect(back.meta).toMatchObject({ accession: 'L09137', organism: 'synthetic construct', comments: ['first line\nsecond <line> & more'] });
   });
 
@@ -351,7 +354,7 @@ describe('writeSnapGene: round trips', () => {
   it('keeps the SnapGene fields of a record read from a SnapGene file', () => {
     const original = parseSnapGene(new Uint8Array(readFileSync(join(FIXTURE_DIR, 'pFA-KanMX4.dna')))).records[0];
     const { data, warnings } = writeSnapGeneWithWarnings(original, { now: NOW });
-    expect(warnings.map((w) => w.message)).toEqual([REFERENCES_NOT_WRITTEN]);
+    expect(warnings.map((w) => w.message)).toEqual([]);
     const back = parseSnapGene(data, { fileName: 'pFA-KanMX4.dna' });
     expect(back.warnings).toEqual([]);
     const extras = back.records[0].meta.extras ?? {};
@@ -724,17 +727,14 @@ describe('writeSnapGene: fixtures survive parse -> write -> parse', () => {
     it(name, () => {
       const first = parseSnapGene(new Uint8Array(readFileSync(join(FIXTURE_DIR, name))), { fileName: name }).records[0];
       const { data, warnings } = writeSnapGeneWithWarnings(first, { now: NOW });
-      // The only thing a fixture loses is the reference list of pFA-KanMX4.dna (kept only as a summary).
-      expect(warnings.map((w) => w.message)).toEqual(first.meta.extras?.References !== undefined ? [REFERENCES_NOT_WRITTEN] : []);
+      expect(warnings.map((w) => w.message)).toEqual([]);
       const second = parseSnapGene(data, { fileName: name });
       expect(second.warnings).toEqual([]);
       const expected = comparableRecord(first) as { meta: SeqRecord['meta'] };
-      const { References, ...extras } = first.meta.extras ?? {};
-      expect(References === undefined || name === 'pFA-KanMX4.dna').toBe(true); // References are summarised, not written back
       expected.meta = {
         ...first.meta,
         date: '08-OCT-2026',
-        extras: { ...extras, LastModified: '2026.10.8', 'LastModified.UTC': '7:5:3' },
+        extras: { ...(first.meta.extras ?? {}), LastModified: '2026.10.8', 'LastModified.UTC': '7:5:3' },
       };
       expect(comparableRecord(second.records[0])).toEqual(expected);
     });

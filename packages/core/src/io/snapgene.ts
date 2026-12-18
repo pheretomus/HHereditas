@@ -55,30 +55,23 @@
  * from a SnapGene file, and every other `meta.extras` field that no packet stores or whose name
  * cannot be stored (see `snapgene-notes.ts`).
  */
-import { makeRecord } from '../seq/features';
-import type { Feature, Primer, RecordMeta, SeqRecord } from '../types';
+import type { SeqRecord } from '../types';
 import type { ParseResult, ParseWarning } from './types';
 import {
   COOKIE_PAYLOAD_LENGTH,
   SnapGenePacketType,
   SnapGeneSequenceType,
-  decodeUtf8WithReplacements,
   encodeCookie,
   encodePackets,
-  encodeUtf8,
   hasSnapGeneCookie,
   parseCookie,
   readPackets,
   type SnapGeneCookie,
-  type SnapGenePacket,
 } from './snapgene-binary';
-import { buildFeaturesXml, parseFeatures } from './snapgene-features';
-import { countXmlInvalidCharacters, parseXml, type XmlElement } from './snapgene-markup';
-import { clip, listLabels } from './snapgene-messages';
-import { buildNotesXml, parseNotes } from './snapgene-notes';
-import { buildPrimersXml, parsePrimers } from './snapgene-primers';
-import { buildSequencePropertiesXml, encodeDnaPacket, parseDnaPacket, parseSequenceProperties, type SequenceProperties } from './snapgene-sequence';
-import { buildAlignedSequencePackets, parseSnapGeneAlignments } from './snapgene-alignments';
+import { countXmlInvalidCharacters } from './snapgene-markup';
+import { listLabels } from './snapgene-messages';
+import { encodeDnaPacket, parseDnaPacket } from './snapgene-sequence';
+import { buildRecordPackets, readRecordPackets } from './snapgene-record';
 
 export { SnapGeneExtraKey } from './snapgene-sequence';
 export { REFERENCES_EXTRA_KEY } from './snapgene-notes';
@@ -116,10 +109,6 @@ export interface SnapGeneWriteResult {
  */
 const WRITER_COOKIE: SnapGeneCookie = { sequenceType: SnapGeneSequenceType.Dna, exportVersion: 15, importVersion: 19 };
 
-/** Constant packets present in every file written by recent SnapGene versions (fixtures). */
-const ENZYME_VISIBILITIES_XML = '<?xml version="1.0"?><EnzymeVisibilities vals=""/>\n';
-const CUSTOM_ENZYME_SETS_XML = '<?xml version="1.0"?><CustomEnzymeSets/>\n';
-
 /**
  * True if `data` looks like a SnapGene file: it starts with the cookie packet (type 0x09 whose
  * payload begins with `SnapGene`). Only the first 13 bytes are inspected. SnapGene protein
@@ -137,35 +126,6 @@ function recordNameFromFile(fileName: string | undefined): string {
   const dot = base.lastIndexOf('.');
   const stem = (dot > 0 ? base.slice(0, dot) : base).trim();
   return stem !== '' ? stem : 'Untitled';
-}
-
-function hex(n: number): string {
-  return `0x${n.toString(16).padStart(2, '0')}`;
-}
-
-/** Longest part of an XML parser error quoted in a warning (fast-xml-parser can quote the whole document). */
-const MAX_PARSER_ERROR_LENGTH = 200;
-
-/**
- * Decode (UTF-8) and parse an XML packet, checking its root element. Failures, and bytes that are
- * not valid UTF-8 (replaced by U+FFFD), become warnings.
- */
-function readXmlPacket(packet: SnapGenePacket, rootName: string, what: string, warnings: ParseWarning[]): XmlElement | undefined {
-  const where = `packet ${hex(packet.type)} at offset ${packet.offset}`;
-  const { text, replacements } = decodeUtf8WithReplacements(packet.payload);
-  if (replacements > 0) {
-    warnings.push({ message: `The ${what} packet (${where}) is not valid UTF-8: ${replacements} invalid byte sequence(s) were replaced by U+FFFD.` });
-  }
-  const parsed = parseXml(text);
-  if (!parsed.ok) {
-    warnings.push({ message: `Could not read the ${what} of the SnapGene file (${where}: ${clip(parsed.error, MAX_PARSER_ERROR_LENGTH)}); they were not imported.` });
-    return undefined;
-  }
-  if (parsed.root.name !== rootName) {
-    warnings.push({ message: `Unexpected <${clip(parsed.root.name)}> element in the ${what} ${where} (expected <${rootName}>); not imported.` });
-    return undefined;
-  }
-  return parsed.root;
 }
 
 function noRecord(warnings: readonly ParseWarning[], message: string): ParseResult {
@@ -202,52 +162,7 @@ function readSnapGene(data: Uint8Array, options: SnapGeneParseOptions): ParseRes
   const seqLength = dna.seq.length;
   if (seqLength === 0) warnings.push({ message: 'The SnapGene file contains an empty DNA sequence.' });
 
-  // Results are appended one by one (never `push(...list)`: a spread passes one argument per
-  // element, and JavaScript engines cap the argument count - at 65 536 in JavaScriptCore).
-  const features: Feature[] = [];
-  const primers: Primer[] = [];
-  const notesRoots: XmlElement[] = [];
-  const alignableRoots: XmlElement[] = [];
-  let properties: SequenceProperties | undefined;
-  for (const packet of scan.packets) {
-    if (packet.type === SnapGenePacketType.Features) {
-      const root = readXmlPacket(packet, 'Features', 'features', warnings);
-      if (root !== undefined) for (const feature of parseFeatures(root, seqLength, dna.topology, warnings)) features.push(feature);
-    } else if (packet.type === SnapGenePacketType.Primers) {
-      const root = readXmlPacket(packet, 'Primers', 'primers', warnings);
-      if (root !== undefined) for (const primer of parsePrimers(root, warnings)) primers.push(primer);
-    } else if (packet.type === SnapGenePacketType.Notes) {
-      const root = readXmlPacket(packet, 'Notes', 'notes', warnings);
-      if (root !== undefined) notesRoots.push(root);
-    } else if (packet.type === SnapGenePacketType.SequenceProperties) {
-      const root = readXmlPacket(packet, 'AdditionalSequenceProperties', 'sequence properties', warnings);
-      if (root !== undefined) properties = parseSequenceProperties(root, seqLength, dna.topology, warnings);
-    } else if (packet.type === SnapGenePacketType.AlignableSequences) {
-      const root = readXmlPacket(packet, 'AlignableSequences', 'alignable sequences', warnings);
-      if (root !== undefined) alignableRoots.push(root);
-    }
-  }
-
-  const alignedSequences = parseSnapGeneAlignments(scan.packets, alignableRoots, dna.seq, dna.topology);
-
-  const notes = parseNotes(notesRoots);
-  const meta: RecordMeta = {
-    ...notes.meta,
-    sourceFormat: 'snapgene',
-    extras: { ...notes.extras, ...dna.extras, ...(properties?.extras ?? {}) },
-  };
-  const record = makeRecord({
-    name: recordNameFromFile(options.fileName),
-    description: notes.description,
-    seq: dna.seq,
-    topology: dna.topology,
-    molecule: 'DNA',
-    features,
-    primers,
-    ...(alignedSequences.length > 0 ? { alignedSequences } : {}),
-    ...(properties?.ends !== undefined ? { ends: properties.ends } : {}),
-    meta,
-  });
+  const record = readRecordPackets(scan.packets, { seq: dna.seq, topology: dna.topology, extras: dna.extras }, { name: recordNameFromFile(options.fileName), history: true }, warnings);
   return { records: [record], warnings };
 }
 
@@ -312,16 +227,11 @@ export function writeSnapGeneWithWarnings(record: SeqRecord, options: SnapGeneWr
   const now = options.now ?? new Date();
   if (Number.isNaN(now.getTime())) throw new RangeError('writeSnapGene: options.now is not a valid date.');
   const warnings: ParseWarning[] = [];
-  const seqLength = record.seq.length;
-  const text = (xml: string) => encodeUtf8(xml);
 
   // Text fields that will not read back as written (line breaks, spacing), for one warning at the end.
   const changedText: string[] = [];
   const dnaPayload = encodeDnaPacket(record.seq, record.topology, record.meta.extras, warnings);
-  const propertiesXml = buildSequencePropertiesXml(record, warnings, changedText);
-  const featuresXml = buildFeaturesXml(record.features, seqLength, record.topology, warnings, changedText);
-  const primersXml = buildPrimersXml(record.primers, now, warnings, changedText);
-  const notesXml = buildNotesXml(record, now, warnings, changedText);
+  const annotations = buildRecordPackets(record, { now, history: true, changedText }, warnings);
   const unrepresentable = countUnrepresentableCharacters(record);
   if (unrepresentable > 0) {
     warnings.push({ message: `${unrepresentable} control character(s) that XML cannot represent were written as U+FFFD.` });
@@ -335,18 +245,8 @@ export function writeSnapGeneWithWarnings(record: SeqRecord, options: SnapGeneWr
     });
   }
 
-  // Packet order of files written by SnapGene (fixtures), without its enzyme caches (0x02, 0x03, 0x0D), which SnapGene rebuilds.
-  const packets = [
-    { type: SnapGenePacketType.Cookie, payload: encodeCookie(WRITER_COOKIE) },
-    { type: SnapGenePacketType.Dna, payload: dnaPayload },
-    ...buildAlignedSequencePackets(record.alignedSequences),
-    { type: SnapGenePacketType.SequenceProperties, payload: text(propertiesXml) },
-    ...(featuresXml !== undefined ? [{ type: SnapGenePacketType.Features, payload: text(featuresXml) }] : []),
-    { type: SnapGenePacketType.Primers, payload: text(primersXml) },
-    { type: SnapGenePacketType.Notes, payload: text(notesXml) },
-    { type: SnapGenePacketType.EnzymeVisibilities, payload: text(ENZYME_VISIBILITIES_XML) },
-    { type: SnapGenePacketType.CustomEnzymeSets, payload: text(CUSTOM_ENZYME_SETS_XML) },
-  ];
+  // Packet order of files written by SnapGene, without its enzyme caches (0x02, 0x03, 0x0D), which SnapGene rebuilds.
+  const packets = [{ type: SnapGenePacketType.Cookie, payload: encodeCookie(WRITER_COOKIE) }, { type: SnapGenePacketType.Dna, payload: dnaPayload }, ...annotations];
   return { data: encodePackets(packets), warnings };
 }
 

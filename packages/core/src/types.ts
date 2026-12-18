@@ -95,6 +95,8 @@ export interface Primer {
   hidden?: boolean;
   /** Ordered with a 5' phosphate (for ligation after PCR). A note for the order form; nothing else uses it. */
   phosphorylated?: boolean;
+  /** When the primer was added, ISO 8601 UTC ("2023-01-22T18:09:42Z"; SnapGene `dateAdded`). Absent = unknown (written as the save time). */
+  dateAdded?: string;
 }
 
 /** Kind of single-stranded end of a linear double-stranded molecule. */
@@ -161,6 +163,8 @@ export interface RecordMeta {
   sourceFormat?: SourceFormat;
   /** Free-form extra key/value data from the source file (e.g. SnapGene notes fields). */
   extras?: Record<string, string>;
+  /** Literature references as SnapGene stores them (`<Reference>` attributes: authors, title, journal, pubMedID, doi, …). */
+  references?: Record<string, string>[];
 }
 
 /**
@@ -222,6 +226,181 @@ export interface ChromatogramTrace {
   peaks: number[];
 }
 
+/** One coloured stretch of bases (SnapGene Edit > Color Bases): 0-based half-open; on a circular sequence a stretch across the origin has end > length. */
+export interface StrandColorRange {
+  start: number;
+  end: number;
+  /** SnapGene colour name: red, orange, green, blue, "light blue", purple, magenta, brown, gray, black, white (two-tone names such as "blue-black" occur in history colours). */
+  color: string;
+}
+
+/** Coloured bases per strand (SnapGene packet 0x14 `<StrandColors>`). */
+export interface StrandColors {
+  top: StrandColorRange[];
+  bottom: StrandColorRange[];
+}
+
+/**
+ * SnapGene cloning history (packets 0x07 and 0x0B): how this molecule was made. The tree's root
+ * describes this document; a node's children are the inputs of the operation that produced it.
+ * Every ancestor molecule is embedded as a {@link HistoryNodeFile}.
+ */
+export interface SnapGeneHistory {
+  root: HistoryNode;
+  /** Embedded ancestor molecules, in file order (the root is this record itself and has none). */
+  files: HistoryNodeFile[];
+}
+
+/** One molecule in the history tree (`<Node>` of the HistoryTree XML). */
+export interface HistoryNode {
+  id: number;
+  /** File name of the molecule (`name`). */
+  name: string;
+  /** `type` ("DNA"); absent in some old files. */
+  type?: string;
+  seqLength: number;
+  /** `strandedness`; absent in some old files. */
+  strandedness?: 'double' | 'single';
+  circular: boolean;
+  /** How this molecule was made from its children: insert, remove, replace, flip, amplifyFragment, insertFragments, …; "invalid" marks a starting molecule with no recorded origin. */
+  operation: string;
+  /** Other `<Node>` attributes as written (resurrectable, hideHistory, useCustomMapLabel, customMapLabel, upstream/downstream stickiness and modification). */
+  attributes: Record<string, string>;
+  /** `<Features>` of the molecule as recorded in the history. */
+  features?: Feature[];
+  /** What SnapGene stored about those features beyond the Feature fields (see SnapGeneDetails). */
+  featureDetails?: SnapGeneDetails;
+  /** `<HistoryColors>`: coloured bases of the input and of the product of the operation. */
+  historyColors?: Array<{ type: string; colors: StrandColors }>;
+  /** `<InputSummary>` elements (one per input): attributes manipulation, val1, val2, name1, name2, siteCount1, …. */
+  inputSummaries?: Record<string, string>[];
+  /** `<RegeneratedSite>` elements (restriction cloning): attributes name, pos, siteCount. */
+  regeneratedSites?: Record<string, string>[];
+  /** `<Oligo>` elements (PCR): attributes name, sequence, description. */
+  oligos?: Record<string, string>[];
+  /** `<Parameter>` elements: attributes name, val. */
+  parameters?: Record<string, string>[];
+  /** `<Primers>` used by the operation: `<HybridizationParams>` attributes and the primers with their binding sites. */
+  primers?: HistoryPrimers;
+  children: HistoryNode[];
+}
+
+export interface HistoryPrimers {
+  hybridizationParams?: Record<string, string>;
+  primers: HistoryPrimer[];
+}
+
+/** A primer recorded in the history tree, with the binding sites SnapGene computed (`<BindingSite>` with `<Component>` parts). */
+export interface HistoryPrimer {
+  attributes: Record<string, string>;
+  bindingSites: Array<{ attributes: Record<string, string>; components: Record<string, string>[] }>;
+}
+
+/** SnapGene's compressed DNA block (see io/snapgene-compressed-dna.ts): runs of packed bases and marked ranges. */
+export interface CompressedDna {
+  flags: number;
+  /** Runs of bases: kind 1 (A/C/G/T), 2 (other IUPAC), 3 (N). */
+  runs: Array<{ kind: number; length: number; bases: string }>;
+  /** Stretches of lowercase bases, 0-based inclusive. */
+  ranges: Array<{ first: number; last: number }>;
+}
+
+/** An embedded ancestor molecule (packet 0x0B). */
+export interface HistoryNodeFile {
+  id: number;
+  /**
+   * Where the bases come from: stored in the node ("explicit", packet 0x01), or derived from the
+   * child molecule by the recorded edit ("manipulation", packet 0x1D: `undo` turns the child's
+   * bases into this molecule's, `redo` the reverse).
+   */
+  bases: { kind: 'explicit'; dna?: CompressedDna } | { kind: 'manipulation'; manipulation: HistoryManipulation };
+  /** Bases an INSERT action refers to by ID (`<Residues type="EXTERNAL" ID="…"/>`), stored in the node's external-residue store (packet 0x1F). */
+  externalResidues?: Array<{ id: number; dna: CompressedDna }>;
+  /** The ancestor molecule: its bases, annotations, reads, colours and settings. */
+  record: SeqRecord;
+}
+
+/** The edit between an ancestor and its child (`<Manipulation>`). */
+export interface HistoryManipulation {
+  /** `<AdditionalSequenceProperties>` children of the manipulation, by element name. */
+  properties: Record<string, string>;
+  redo: ManipulationAction[];
+  undo: ManipulationAction[];
+}
+
+/** `<Action>`: INSERT (position, residues), REMOVE (range), FLIP, PROPERTIES (properties), … Positions and ranges are 0-based, ranges inclusive, as in the file. */
+export interface ManipulationAction {
+  type: string;
+  position?: number;
+  range?: { first: number; last: number };
+  properties?: string;
+  residues?: Record<string, string>;
+}
+
+/** Per-document enzyme settings as SnapGene stores them (Enzymes menu; packets 0x0D, 0x0E, 0x1C; see io/snapgene-enzymes.ts). */
+export interface EnzymeSettings {
+  /** Kind of the enzyme set shown: 3 "Unique 6+ Cutters", 6 a saved custom set, 7 "Unsaved Enzyme Set", 13 "Golden Gate Enzymes". */
+  setKind: number;
+  /** Name of that set. */
+  setName: string;
+  /** Minimum ORF length in codons (SnapGene's default 75). */
+  minOrfCodons: number;
+  /** Enzymes hidden one by one. */
+  hidden: string[];
+  /** Custom enzyme sets stored in the document (at most one seen per file). */
+  customSets: Array<{ saved: boolean; name: string; enzymeNames?: string[] }>;
+  /** Sites highlighted on the map, with their cut positions. */
+  highlighted?: Array<{ name: string; position: number }>;
+  /** The 345-byte settings block as read, for the display defaults it holds beside the fields above. */
+  block?: Uint8Array;
+}
+
+/**
+ * What SnapGene stored about the features, primers and notes beyond what the record's own fields
+ * hold (io/snapgene-features.ts, snapgene-primers.ts, snapgene-notes.ts): computed display
+ * attributes, binding sites, rich-text values, element IDs. Kept by feature and primer id so a
+ * save writes them back as SnapGene wrote them; a feature or primer made in HHereditas has none
+ * (SnapGene computes what it needs).
+ */
+export interface SnapGeneDetails {
+  /** `<Features nextValidID>` and `<Primers nextValidID>`. */
+  nextFeatureId?: number;
+  nextPrimerId?: number;
+  features: Record<string, SnapGeneFeatureDetails>;
+  primers: Record<string, SnapGenePrimerDetails>;
+  /** The description and comments as rich text (HTML), when SnapGene stored markup in them. */
+  richDescription?: string;
+  richComments?: string[];
+  /** `<HybridizationParams>` attributes of the primers packet, as written. */
+  hybridizationParams?: Record<string, string>;
+}
+
+export interface SnapGeneFeatureDetails {
+  /** `recentID`. */
+  id: number;
+  /** The name as rich text, when it carries markup. */
+  richName?: string;
+  /** Attributes SnapGene computes or keeps for its display (translationMW, cleavageArrows, maxRunOn, maxFusedRunOn, detectionMode, hitsStopCodon, consecutiveNumberingStartsFrom, swappedSegmentNumbering, allowSegmentOverlaps, readingFrame, consecutiveTranslationNumbering, visible), as written. */
+  attributes: Record<string, string>;
+  /** The reader added a /label qualifier equal to the name (SnapGene stored none). */
+  labelAdded?: boolean;
+  /** Per stored `<Segment>` (in file order), whether it carried translated="1" (a CDS segment of a history node may not). */
+  translatedSegments?: boolean[];
+  /** Qualifier values whose stored form differs from the record's plain value: the `<V>` text as written (rich text, translation with "," and "*"), `predef`, and other attributes (href, title). */
+  values?: Array<{ key: string; value: string; text?: string; predef?: string; attributes?: Record<string, string> }>;
+}
+
+export interface SnapGenePrimerDetails {
+  /** `recentID`. */
+  id: number;
+  /** The sequence as written (SnapGene keeps the user's case; lowercase marks a non-annealing tail). */
+  sequence?: string;
+  /** The description as written (rich text), when it is not the plain description. */
+  description?: string;
+  /** `<BindingSite>` elements SnapGene computed, with their `<Component>` parts, as written. */
+  bindingSites?: Array<{ attributes: Record<string, string>; components: Record<string, string>[] }>;
+}
+
 /** A sequence document: the central object the application edits and displays. */
 export interface SeqRecord {
   /** Unique id for the open document (not persisted to GenBank). */
@@ -240,6 +419,20 @@ export interface SeqRecord {
   alignedSequences?: AlignedSequence[];
   /** Single-stranded ends; only meaningful for linear double-stranded DNA. Absent = both blunt. */
   ends?: FragmentEnds;
+  /** Bases the user coloured in the sequence view (SnapGene packet 0x14). Absent = none. */
+  strandColors?: StrandColors;
+  /** Terms searched in this document's Find bar, oldest first (SnapGene packet 0x23). Absent = none. */
+  searchHistory?: string[];
+  /** Cloning history with the embedded ancestor molecules (SnapGene packets 0x07/0x0B). Absent = none. */
+  history?: SnapGeneHistory;
+  /** Enzyme set shown, hidden enzymes, custom sets (SnapGene packets 0x0D/0x0E/0x1C). Absent = SnapGene's defaults. */
+  enzymeSettings?: EnzymeSettings;
+  /** Recognition sequences of the enzyme database of the SnapGene version that saved the file (packet 0x03); the site positions are recomputed on save. */
+  siteCacheList?: string[];
+  /** SnapGene's secondary-structure prediction of a single-stranded molecule (packet 0x22), as parsed JSON. */
+  foldingCache?: unknown;
+  /** What SnapGene stored about features, primers and notes beyond the record's own fields. */
+  snapgeneDetails?: SnapGeneDetails;
   meta: RecordMeta;
 }
 

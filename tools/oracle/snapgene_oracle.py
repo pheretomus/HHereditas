@@ -602,6 +602,9 @@ def expected_notes(root, notes: dict) -> None:
             summary = references_summary(child)
             if summary:
                 notes["extras"]["References"] = summary
+            entries = [dict(attrs(ref)) for ref in children(child) if ref.tagName == "Reference"]
+            if entries:
+                notes["meta"].setdefault("references", []).extend(entries)
         elif not children(child):
             value = render(text)
             if value:

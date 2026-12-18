@@ -26,28 +26,44 @@ import type { ParseWarning } from './types';
 export const SnapGenePacketType = {
   /** Uncompressed DNA: 1 flags byte, then the bases as ASCII. */
   Dna: 0x00,
-  /** Compressed DNA (2-bit packed); used inside history snapshots, not read by HHereditas. */
+  /** Compressed DNA (2-bit packed) of an embedded history molecule (see snapgene-history.ts). */
   CompressedDna: 0x01,
+  /** Older form of the enzyme site cache (SnapGene 4 files); SnapGene rebuilds it, not written. */
+  OldSiteCache: 0x02,
+  /** Enzyme site cache: recognition sequences of SnapGene's database and their positions (see snapgene-enzymes.ts). */
+  SiteCache: 0x03,
   /** `<Primers>` XML. */
   Primers: 0x05,
   /** `<Notes>` XML (description, dates, organism, ...). */
   Notes: 0x06,
-  /** History tree (LZMA-compressed XML since export version 15); skipped. */
+  /** History tree: `<HistoryTree>` XML, xz-compressed since export version 15 (see snapgene-history.ts). */
   History: 0x07,
+  /** One embedded ancestor molecule of the history: `[uint32 BE node ID][nested packets]` (see snapgene-history.ts). */
+  HistoryNode: 0x0b,
   /** `<AdditionalSequenceProperties>` XML (sticky ends, end modifications). */
   SequenceProperties: 0x08,
   /** The magic cookie; must be the first packet. */
   Cookie: 0x09,
   /** `<Features>` XML. */
   Features: 0x0a,
+  /** Enzyme settings block: the enzyme set shown, minimum ORF length (see snapgene-enzymes.ts). */
+  EnzymeSettings: 0x0d,
   /** `<CustomEnzymeSets>` XML. */
   CustomEnzymeSets: 0x0e,
   /** `<AlignableSequences>` XML. */
   AlignableSequences: 0x11,
+  /** `<StrandColors>` XML: bases coloured by the user (see snapgene-strand-colors.ts). */
+  StrandColors: 0x14,
+  /** BGZF-compressed BAM: the alignment of the reads to this molecule (see bam.ts, snapgene-alignments.ts). */
+  Alignment: 0x1b,
+  /** xz-compressed JSON array of the document's Find-bar search terms (see snapgene-search-history.ts). */
+  SearchHistory: 0x23,
   /** Protein residues (SnapGene `.prot` files) in place of the DNA packet. */
   ProteinSequence: 0x15,
   /** `<EnzymeVisibilities>` XML. */
   EnzymeVisibilities: 0x1c,
+  /** xz-compressed JSON: secondary-structure prediction of a single-stranded molecule (see snapgene-enzymes.ts). */
+  FoldingCache: 0x22,
   /** RNA bases (SnapGene `.rna` files) in place of the DNA packet. */
   RnaSequence: 0x20,
 } as const;

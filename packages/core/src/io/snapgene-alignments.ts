@@ -17,6 +17,7 @@
  */
 import { reverseComplement } from '../seq/alphabet';
 import { parseChromatogram, type TraceReadData } from './chromatogram';
+import { encodeZtr } from './ztr';
 import { inflateRaw } from './inflate';
 import { alignSangerRead } from './sanger-aligner';
 import type { AlignedSequence, ChromatogramTrace, Range, Topology } from '../types';
@@ -628,12 +629,19 @@ export function buildAlignedSequencePackets(
   alignedSequences.forEach((item, idx) => {
     const numId = Number.isInteger(Number(item.id)) && Number(item.id) >= 0 ? Number(item.id) : idx;
     if (item.sequence.length > 0) {
-      const dnaPayload = new Uint8Array(1 + item.sequence.length);
-      dnaPayload[0] = 0x02; // linear double-stranded
-      for (let i = 0; i < item.sequence.length; i++) {
-        dnaPayload[1 + i] = item.sequence.charCodeAt(i) & 0x7f;
+      let subPacket: Uint8Array;
+      if (item.isTrace && (item.trace || item.quality)) {
+        // a chromatogram read is embedded as the ZTR file SnapGene itself would write (packet 0x12)
+        const ztr = encodeZtr({ bases: item.sequence, quality: item.quality, trace: item.trace, runDate: item.runDate, clip: item.trimmedRange ? { left: item.trimmedRange.start, right: item.trimmedRange.end } : undefined });
+        subPacket = encodePackets([{ type: 0x12, payload: ztr }]);
+      } else {
+        const dnaPayload = new Uint8Array(1 + item.sequence.length);
+        dnaPayload[0] = 0x02; // linear double-stranded
+        for (let i = 0; i < item.sequence.length; i++) {
+          dnaPayload[1 + i] = item.sequence.charCodeAt(i) & 0x7f;
+        }
+        subPacket = encodePackets([{ type: SnapGenePacketType.Dna, payload: dnaPayload }]);
       }
-      const subPacket = encodePackets([{ type: SnapGenePacketType.Dna, payload: dnaPayload }]);
       const pkt10 = new Uint8Array(4 + subPacket.length);
       pkt10[0] = (numId >>> 24) & 0xff;
       pkt10[1] = (numId >>> 16) & 0xff;
@@ -643,17 +651,14 @@ export function buildAlignedSequencePackets(
       packets.push({ type: 0x10, payload: pkt10 });
     }
 
-    const attrs: string[] = [
-      `name="${escapeXmlAttr(item.name)}"`,
-      `ID="${numId}"`,
-      `isTrace="${item.isTrace ? 1 : 0}"`,
-      `sortOrder="${item.sortOrder ?? idx}"`,
-    ];
+    // attribute order as SnapGene writes it: name ID isTrace [use] sortOrder [trimmedRange] [manuallyTrimmed]
+    const attrs: string[] = [`name="${escapeXmlAttr(item.name)}"`, `ID="${numId}"`, `isTrace="${item.isTrace ? 1 : 0}"`];
     if (!item.visible) attrs.push('use="0"');
-    if (item.manuallyTrimmed) attrs.push('manuallyTrimmed="1"');
+    attrs.push(`sortOrder="${item.sortOrder ?? idx}"`);
     if (item.trimmedRange && item.trimmedRange.end > item.trimmedRange.start) {
       attrs.push(`trimmedRange="${item.trimmedRange.start + 1}..${item.trimmedRange.end}"`);
     }
+    if (item.manuallyTrimmed) attrs.push('manuallyTrimmed="1"');
     xmlEntries.push(`<Sequence ${attrs.join(' ')}/>`);
   });
 

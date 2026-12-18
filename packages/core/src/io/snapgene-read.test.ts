@@ -465,9 +465,9 @@ describe('primers', () => {
   it('reads name, upper-cased sequence and description, ignoring binding sites', () => {
     const { record } = readOne(fixture('linebreak_in_qualifier_text.dna'));
     expect(record.primers.map(({ id, ...p }) => p)).toEqual([
-      { name: 'AC4_Fragment.REV', sequence: 'TAATTATTGGGGACCCCTGGTATAAACGCAGAAAGGCCCACCC' },
-      { name: 'P.SEVA.AbR.R', sequence: 'TCGCTATAATGACCCCGAAGC', description: '05/09/2017,Alex Primers 1,37' },
-      { name: 'P.SEVA.ORI.F', sequence: 'CGGTGCTCAACGGGAATC', description: '03/08/2017,Alex Primers 1,33' },
+      { name: 'AC4_Fragment.REV', sequence: 'TAATTATTGGGGACCCCTGGTATAAACGCAGAAAGGCCCACCC', dateAdded: '2025-02-14T14:14:40Z' },
+      { name: 'P.SEVA.AbR.R', sequence: 'TCGCTATAATGACCCCGAAGC', description: '05/09/2017,Alex Primers 1,37', dateAdded: '2025-03-04T15:01:46Z' },
+      { name: 'P.SEVA.ORI.F', sequence: 'CGGTGCTCAACGGGAATC', description: '03/08/2017,Alex Primers 1,33', dateAdded: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/) },
     ]);
     for (const p of record.primers) expect(p.id).toMatch(/^p_/);
   });
@@ -617,8 +617,10 @@ describe('container robustness', () => {
   it('skips unknown and empty packets', () => {
     const { record, warnings } = readOne(caseFile('unknown_packets'));
     expect(record.description).toBe('packets galore');
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/^Could not read the features of the SnapGene file \(packet 0x0a at offset \d+: .*\); they were not imported\.$/);
+    expect(warnings).toHaveLength(3);
+    expect(warnings[0]).toBe('The enzyme site cache (packet 0x03) has an unexpected header; it is not kept (SnapGene rebuilds it).');
+    expect(warnings[1]).toMatch(/^Could not read the features of the SnapGene file \(packet 0x0a at offset \d+: .*\); they were not imported\.$/);
+    expect(warnings[2]).toMatch(/^The cloning history of the SnapGene file could not be read \(packet 0x07 at offset \d+: .*\); it was not imported\.$/);
   });
 
   it('keeps reading other packets when one XML packet is malformed or has the wrong root', () => {
@@ -688,7 +690,18 @@ describe('container robustness', () => {
     const a = parseSnapGene(data).records[0];
     const b = parseSnapGene(data).records[0];
     expect(data).toEqual(copy);
-    const strip = (r: SeqRecord) => ({ ...r, id: '', features: r.features.map((f) => ({ ...f, id: '' })), primers: r.primers.map((p) => ({ ...p, id: '' })) });
+    // SnapGene details are keyed by the generated feature and primer ids: compared in record order
+    const strip = (r: SeqRecord) => ({
+      ...r,
+      id: '',
+      features: r.features.map((f) => ({ ...f, id: '' })),
+      primers: r.primers.map((p) => ({ ...p, id: '' })),
+      snapgeneDetails: r.snapgeneDetails && {
+        ...r.snapgeneDetails,
+        features: r.features.map((f) => r.snapgeneDetails!.features[f.id]),
+        primers: r.primers.map((p) => r.snapgeneDetails!.primers[p.id]),
+      },
+    });
     expect(strip(a)).toEqual(strip(b));
     expect(new Set(a.features.map((f) => f.id)).size).toBe(a.features.length);
   });

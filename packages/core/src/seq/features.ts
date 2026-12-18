@@ -107,6 +107,13 @@ export function makeRecord(init: Partial<SeqRecord> & { seq: string }): SeqRecor
     primers: init.primers ?? [],
     ...(init.alignedSequences && init.alignedSequences.length > 0 ? { alignedSequences: init.alignedSequences } : {}),
     ...(init.ends ? { ends: init.ends } : {}),
+    ...(init.strandColors && (init.strandColors.top.length > 0 || init.strandColors.bottom.length > 0) ? { strandColors: init.strandColors } : {}),
+    ...(init.searchHistory ? { searchHistory: init.searchHistory } : {}),
+    ...(init.history ? { history: init.history } : {}),
+    ...(init.enzymeSettings ? { enzymeSettings: init.enzymeSettings } : {}),
+    ...(init.siteCacheList ? { siteCacheList: init.siteCacheList } : {}),
+    ...(init.foldingCache !== undefined ? { foldingCache: init.foldingCache } : {}),
+    ...(init.snapgeneDetails ? { snapgeneDetails: init.snapgeneDetails } : {}),
     meta: init.meta ?? {},
   };
 }

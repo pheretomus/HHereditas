@@ -1660,7 +1660,15 @@
       "UseCustomMapLabel": "1"
      },
      "organism": "Saccharomyces cerevisiae",
-     "sourceFormat": "snapgene"
+     "sourceFormat": "snapgene",
+     "references": [
+      {
+       "pubMedID": "7747518",
+       "title": "<html><body>New heterologous modules for classical or PCR-based gene disruptions in Saccharomyces cerevisiae.</body></html>",
+       "journal": "<html><body>Yeast 1994;10:1793-808.</body></html>",
+       "authors": "<html><body>Wach A, Brachat A, Pöhlmann R, Philippsen P.</body></html>"
+      }
+     ]
     },
     "name": "pFA-KanMX4",
     "primers": [],

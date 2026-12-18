@@ -15,7 +15,7 @@ describe('primer visibility', () => {
       ],
     });
     const back = parseSnapGene(writeSnapGene(record), { fileName: 'vis.dna' }).records[0];
-    expect(back.primers.map(({ id, ...p }) => p)).toEqual([
+    expect(back.primers.map(({ id, dateAdded, ...p }) => p)).toEqual([
       { name: 'shown', sequence: 'ACGTACGTACGT' },
       { name: 'hidden', sequence: 'TTTTCCCCAAAA', hidden: true },
     ]);

@@ -27,15 +27,18 @@
  */
 import type { RecordMeta, SeqRecord } from '../types';
 import type { ParseWarning } from './types';
-import { childElements, escapeXmlText, plainToRichText, readsBackAsWritten, richTextToPlain, storeOneLine, textToHtmlDocument, xmlElement, type XmlElement } from './snapgene-markup';
+import { childElements, plainToRichText, readsBackAsWritten, richTextToPlain, storeOneLine, textToHtmlDocument, xmlElement, type XmlElement } from './snapgene-markup';
 import { clip, listQuoted } from './snapgene-messages';
 import { SnapGeneExtraKey } from './snapgene-sequence';
 
 /** What the Notes packets contribute to a record. */
 export interface NotesContent {
   description: string;
-  meta: Pick<RecordMeta, 'accession' | 'organism' | 'comments' | 'division' | 'date'>;
+  meta: Pick<RecordMeta, 'accession' | 'organism' | 'comments' | 'division' | 'date' | 'references'>;
   extras: Record<string, string>;
+  /** The description and comments as stored, when they carry markup the plain text loses. */
+  richDescription?: string;
+  richComments?: string[];
 }
 
 /** `meta.extras` key of the readable reference summary (not written back). */
@@ -83,16 +86,23 @@ export function parseNotes(roots: readonly XmlElement[]): NotesContent {
   let description = '';
   const meta: NotesContent['meta'] = {};
   const comments: string[] = [];
+  let references: Record<string, string>[] | undefined;
+  let richDescription: string | undefined;
+  const richComments: string[] = [];
   const extras: Record<string, string> = {};
   for (const root of roots) {
     for (const child of root.children) {
       switch (child.name) {
         case 'Description':
           description = richTextToPlain(child.text, 'line');
+          richDescription = child.text !== description ? child.text : undefined;
           break;
         case 'Comments': {
           const comment = richTextToPlain(child.text, 'block');
-          if (comment !== '') comments.push(comment);
+          if (comment !== '') {
+            comments.push(comment);
+            richComments.push(child.text);
+          }
           break;
         }
         case 'AccessionNumber': {
@@ -108,6 +118,8 @@ export function parseNotes(roots: readonly XmlElement[]): NotesContent {
         case REFERENCES_EXTRA_KEY: {
           const summary = summarizeReferences(child);
           if (summary !== '') extras[REFERENCES_EXTRA_KEY] = summary;
+          const entries = childElements(child, 'Reference').map((r) => Object.fromEntries(r.attributes));
+          if (entries.length > 0) references = (references ?? []).concat(entries);
           break;
         }
         default: {
@@ -124,7 +136,14 @@ export function parseNotes(roots: readonly XmlElement[]): NotesContent {
   else if (extras.SequenceClass !== undefined && /^[A-Z]{3}$/.test(extras.SequenceClass)) meta.division = extras.SequenceClass;
   const date = extras.LastModified === undefined ? undefined : snapGeneDateToGenBank(extras.LastModified);
   if (date !== undefined) meta.date = date;
-  return { description, meta, extras };
+  if (references) meta.references = references;
+  return {
+    description,
+    meta,
+    extras,
+    ...(richDescription !== undefined ? { richDescription } : {}),
+    ...(richComments.some((c, i) => c !== comments[i]) ? { richComments } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -203,7 +222,7 @@ function textElement(
   changedText: string[],
   attributes: ReadonlyArray<readonly [string, string | undefined]> = [],
 ): string {
-  return xmlElement(name, attributes, escapeXmlText(storeOneLine(value, label, changedText)));
+  return xmlElement(name, attributes, escapeRichText(storeOneLine(value, label, changedText)));
 }
 
 function nonEmpty(value: string | undefined): string | undefined {
@@ -247,7 +266,13 @@ function typeAndClass(division: string | undefined, storedType: string | undefin
  * Text fields whose line breaks or spacing will not read back (e.g. a multi-line comment with
  * indented lines, which is stored as HTML) are listed in `changedText`.
  */
-export function buildNotesXml(record: SeqRecord, now: Date, warnings: ParseWarning[], changedText: string[] = []): string {
+/** Element text as SnapGene escapes it in Notes: only `&` and `<` (a literal `>` is valid XML). */
+function escapeRichText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+}
+
+export function buildNotesXml(record: SeqRecord, now: Date, warnings: ParseWarning[], changedText: string[] = [], options: { keepLastModified?: boolean } = {}): string {
+  const rich = record.snapgeneDetails;
   const meta = record.meta;
   const extras = meta.extras ?? {};
   // The `meta.extras` keys written (or already reported); the others are reported at the end.
@@ -265,8 +290,11 @@ export function buildNotesXml(record: SeqRecord, now: Date, warnings: ParseWarni
   const created = wellFormedField(extra('Created'), SNAPGENE_DATE, 'Created', 'the current date was written', warnings);
   const createdUtc = wellFormedField(extra('Created.UTC'), SNAPGENE_TIME, 'Created.UTC', created === undefined ? 'the current time was written' : 'it was not written', warnings);
   const createdTime = created === undefined ? timeOfDay : createdUtc;
-  extra('LastModified'); // replaced by `now`, like LastModified.UTC
-  extra('LastModified.UTC');
+  // LastModified is the save time, except for a molecule that is not being saved (a history ancestor keeps its own).
+  const storedModified = extra('LastModified');
+  const storedModifiedUtc = extra('LastModified.UTC');
+  const lastModified = options.keepLastModified && storedModified !== undefined && SNAPGENE_DATE.test(storedModified) ? storedModified : undefined;
+  const lastModifiedUtc = lastModified !== undefined && storedModifiedUtc !== undefined && SNAPGENE_TIME.test(storedModifiedUtc) ? storedModifiedUtc : undefined;
   const comments = (meta.comments ?? []).filter((c) => c.trim() !== '').join('\n');
 
   // One-line Notes fields; `label` names the field in the warning about text that does not read back as written.
@@ -279,9 +307,11 @@ export function buildNotesXml(record: SeqRecord, now: Date, warnings: ParseWarni
     const value = nonEmpty(extra(name));
     if (value !== undefined) lines.push(field(name, value));
   }
-  if (record.description.trim() !== '') lines.push(field('Description', record.description, 'the description'));
+  if (rich?.richDescription !== undefined && richTextToPlain(rich.richDescription, 'line') === record.description) {
+    lines.push(xmlElement('Description', [], escapeRichText(rich.richDescription)));
+  } else if (record.description.trim() !== '') lines.push(field('Description', record.description, 'the description'));
   lines.push(field('Created', created ?? today, undefined, [['UTC', createdTime]]));
-  lines.push(field('LastModified', today, undefined, [['UTC', timeOfDay]]));
+  lines.push(field('LastModified', lastModified ?? today, undefined, [['UTC', lastModified !== undefined ? (lastModifiedUtc ?? timeOfDay) : timeOfDay]]));
   const accession = nonEmpty(meta.accession);
   if (accession !== undefined) lines.push(field('AccessionNumber', accession, 'the accession number'));
   for (const name of ['CodeNumber', 'CreatedBy']) {
@@ -292,12 +322,20 @@ export function buildNotesXml(record: SeqRecord, now: Date, warnings: ParseWarni
   if (organism !== undefined) lines.push(field('Organism', organism, 'the organism'));
   lines.push(field('SequenceClass', sequenceClass));
   lines.push(field('TransformedInto', nonEmpty(extra('TransformedInto')) ?? 'unspecified'));
-  if (comments !== '') {
+  if (meta.references && meta.references.length > 0) {
+    handled.add(REFERENCES_EXTRA_KEY);
+    const entries = meta.references.map((r) => xmlElement('Reference', Object.entries(r).map(([k, v]) => [k, v] as const)));
+    lines.push(`<References>\n${entries.join('\n')}\n</References>`);
+  }
+  const plainComments = (meta.comments ?? []).filter((c) => c.trim() !== '');
+  if (rich?.richComments && rich.richComments.length === plainComments.length && rich.richComments.every((c, i) => richTextToPlain(c, 'block') === plainComments[i])) {
+    for (const c of rich.richComments) lines.push(xmlElement('Comments', [], escapeRichText(c)));
+  } else if (comments !== '') {
     // Line breaks only survive in SnapGene rich text, so multi-line comments are written as HTML,
     // in which runs of blanks and indentation collapse (reported through `changedText`).
     const stored = comments.includes('\n') ? textToHtmlDocument(comments) : plainToRichText(comments);
     if (!readsBackAsWritten(comments, stored, 'block')) changedText.push('the comments');
-    lines.push(xmlElement('Comments', [], escapeXmlText(stored)));
+    lines.push(xmlElement('Comments', [], escapeRichText(stored)));
   }
   if (meta.sourceFormat === 'snapgene') for (const line of unknownNotesElements(extras, handled, warnings, changedText)) lines.push(line);
   reportUnwrittenMeta(meta, extras, handled, warnings);

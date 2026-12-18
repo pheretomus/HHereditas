@@ -6,3 +6,7 @@ export * from './snapgene';
 export * from './snapgene-alignments';
 export * from './chromatogram';
 export * from './detect';
+export * from './snapgene-strand-colors';
+export * from './snapgene-search-history';
+export { compressXz, decompressXz, isXz } from './xz';
+export * from './snapgene-enzymes';

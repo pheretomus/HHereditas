@@ -39,7 +39,7 @@
  */
 import { featureLabel, makeFeature } from '../seq/features';
 import { formatRange, mod, normalizeRange } from '../seq/range';
-import type { Feature, Qualifier, Range, Strand, Topology } from '../types';
+import type { Feature, Qualifier, Range, SnapGeneDetails, SnapGeneFeatureDetails, Strand, Topology } from '../types';
 import type { ParseWarning } from './types';
 import { childElements, richTextToPlain, storeOneLine, xmlElement, type XmlElement } from './snapgene-markup';
 import { clip } from './snapgene-messages';
@@ -124,18 +124,23 @@ function normalizeInteger(raw: string): string {
 
 /** The value of one `<V>` element. */
 function qualifierValue(v: XmlElement): string {
-  const text = v.attributes.get('text');
-  const predef = v.attributes.get('predef');
+  return storedQualifierValue(v.attributes.get('text'), v.attributes.get('predef'), v.attributes.get('int'));
+}
+
+/** The plain value denoted by a `<V>` element's text / predef / int attributes. */
+function storedQualifierValue(text: string | undefined, predef: string | undefined, int: string | undefined): string {
   if (text !== undefined) {
     const plain = richTextToPlain(text, 'line');
     const prefix = predef === undefined ? '' : richTextToPlain(predef, 'line');
     return prefix !== '' ? `${prefix}:${plain}` : plain;
   }
   if (predef !== undefined) return richTextToPlain(predef, 'line');
-  const int = v.attributes.get('int');
   if (int !== undefined) return normalizeInteger(int);
   return '';
 }
+
+/** Attributes of `<Feature>` that the record's own fields hold; every other attribute is kept in SnapGeneFeatureDetails. */
+const FEATURE_OWN_ATTRIBUTES = new Set(['recentID', 'name', 'type', 'directionality']);
 
 /**
  * SnapGene separates the translations of a feature's segments with commas, ends the translation
@@ -254,7 +259,7 @@ function ensureLabel(qualifiers: Qualifier[], name: string): void {
   else if (qualifiers[first].value !== name) qualifiers.splice(first, 0, { key: 'label', value: name });
 }
 
-function parseFeature(element: XmlElement, index: number, seqLength: number, topology: Topology, warnings: ParseWarning[]): Feature | undefined {
+function parseFeature(element: XmlElement, index: number, seqLength: number, topology: Topology, warnings: ParseWarning[], details?: SnapGeneDetails): Feature | undefined {
   const rawName = element.attributes.get('name');
   const name = rawName === undefined ? '' : richTextToPlain(rawName, 'line');
   const who = name !== '' ? `Feature "${clip(name)}"` : `Feature #${index + 1}`;
@@ -265,9 +270,11 @@ function parseFeature(element: XmlElement, index: number, seqLength: number, top
 
   const segments: Range[] = [];
   const segmentNames: Array<[number, string]> = [];
+  const translatedSegments: boolean[] = [];
   let color: string | undefined;
   for (const segment of childElements(element, 'Segment')) {
     if ((segment.attributes.get('type') ?? '').trim() === 'gap') continue;
+    translatedSegments.push(segment.attributes.get('translated') === '1');
     const rangeText = segment.attributes.get('range') ?? '';
     const ranges = parseSegmentRange(rangeText, seqLength, topology);
     if (ranges === undefined) {
@@ -288,6 +295,7 @@ function parseFeature(element: XmlElement, index: number, seqLength: number, top
   }
 
   const qualifiers: Qualifier[] = [];
+  const storedValues: NonNullable<SnapGeneFeatureDetails['values']> = [];
   let hasPartsQualifier = false;
   for (const q of childElements(element, 'Q')) {
     const key = (q.attributes.get('name') ?? '').trim();
@@ -298,15 +306,27 @@ function parseFeature(element: XmlElement, index: number, seqLength: number, top
     if (key === PARTS_QUALIFIER) hasPartsQualifier = true;
     const values = childElements(q, 'V');
     if (values.length === 0) qualifiers.push({ key, value: null });
-    for (const v of values) qualifiers.push({ key, value: cleanQualifierValue(key, qualifierValue(v)) });
+    for (const v of values) {
+      const value = cleanQualifierValue(key, qualifierValue(v));
+      qualifiers.push({ key, value });
+      // the stored form, when it holds more than the plain value (markup, predef, hyperlinks, the "," and "*" of a translation)
+      const text = v.attributes.get('text');
+      const predef = v.attributes.get('predef');
+      const extra: Record<string, string> = {};
+      for (const [k, val] of v.attributes) if (k !== 'text' && k !== 'predef' && k !== 'int') extra[k] = val;
+      if ((text !== undefined && text !== value) || predef !== undefined || Object.keys(extra).length > 0) {
+        storedValues.push({ key, value, ...(text !== undefined ? { text } : {}), ...(predef !== undefined ? { predef } : {}), ...(Object.keys(extra).length > 0 ? { attributes: extra } : {}) });
+      }
+    }
   }
   if (segmentNames.length > 0 && !hasPartsQualifier) {
     qualifiers.unshift({ key: PARTS_QUALIFIER, value: formatParts(segmentNames, segments.length, strand) });
   }
   applyReadingFrame(element.attributes.get('readingFrame'), strand, qualifiers, who, warnings);
+  const hadLabel = name === '' || qualifiers.some((q) => q.key === 'label' && q.value === name);
   if (name !== '') ensureLabel(qualifiers, name);
 
-  return makeFeature({
+  const feature = makeFeature({
     type,
     name: name !== '' ? name : featureLabel(type, qualifiers),
     strand,
@@ -315,6 +335,20 @@ function parseFeature(element: XmlElement, index: number, seqLength: number, top
     ...(color !== undefined ? { color } : {}),
     ...(bidirectional ? { bidirectional: true } : {}),
   });
+  if (details) {
+    const attributes: Record<string, string> = {};
+    for (const [k, val] of element.attributes) if (!FEATURE_OWN_ATTRIBUTES.has(k)) attributes[k] = val;
+    const recentId = Number.parseInt(element.attributes.get('recentID') ?? '', 10);
+    details.features[feature.id] = {
+      id: Number.isInteger(recentId) ? recentId : index,
+      ...(rawName !== undefined && rawName !== name ? { richName: rawName } : {}),
+      attributes,
+      ...(hadLabel ? {} : { labelAdded: true }),
+      ...(type === 'CDS' && translatedSegments.some((t) => !t) ? { translatedSegments } : {}),
+      ...(storedValues.length > 0 ? { values: storedValues } : {}),
+    };
+  }
+  return feature;
 }
 
 /**
@@ -322,10 +356,14 @@ function parseFeature(element: XmlElement, index: number, seqLength: number, top
  * half-open; wrapping segments have end > L). Invalid segments and features without any valid
  * segment are skipped with a warning.
  */
-export function parseFeatures(root: XmlElement, seqLength: number, topology: Topology, warnings: ParseWarning[]): Feature[] {
+export function parseFeatures(root: XmlElement, seqLength: number, topology: Topology, warnings: ParseWarning[], details?: SnapGeneDetails): Feature[] {
   const features: Feature[] = [];
+  if (details) {
+    const next = Number.parseInt(root.attributes.get('nextValidID') ?? '', 10);
+    if (Number.isInteger(next)) details.nextFeatureId = next;
+  }
   childElements(root, 'Feature').forEach((element, index) => {
-    const feature = parseFeature(element, index, seqLength, topology, warnings);
+    const feature = parseFeature(element, index, seqLength, topology, warnings, details);
     if (feature !== undefined) features.push(feature);
   });
   return features;
@@ -481,11 +519,15 @@ function featureColor(feature: Feature, type: string, who: string, warnings: Par
   return DEFAULT_COLORS.get(type) ?? FALLBACK_COLOR;
 }
 
-function buildQualifiersXml(qualifiers: readonly Qualifier[], skip: Qualifier | undefined, who: string, warnings: ParseWarning[], changedText: string[]): string {
+function buildQualifiersXml(qualifiers: readonly Qualifier[], skip: Qualifier | undefined, who: string, warnings: ParseWarning[], changedText: string[], details?: SnapGeneFeatureDetails, name = ''): string {
   // SnapGene keeps the values of a qualifier together under one <Q>.
   const groups = new Map<string, Array<string | null>>();
+  // a /label the reader added (equal to the name) is not SnapGene's: not written back
+  let addedLabel: Qualifier | undefined;
+  if (details?.labelAdded) addedLabel = qualifiers.find((q) => q.key === 'label' && q.value === name);
+  const stored = details?.values ? [...details.values] : [];
   for (const q of qualifiers) {
-    if (q === skip) continue;
+    if (q === skip || q === addedLabel) continue;
     const key = q.key.trim();
     if (key === '') {
       warnings.push({ message: `${who}: qualifier with an empty name; not written.` });
@@ -506,11 +548,19 @@ function buildQualifiersXml(qualifiers: readonly Qualifier[], skip: Qualifier | 
       warnings.push({ message: `${who}: value-less /${clip(key)} not written because /${clip(key)} also has values.` });
     }
     const valueXml = present
-      .map((value) =>
-        INTEGER_QUALIFIERS.has(key) && /^(0|-?[1-9]\d*)$/.test(value)
+      .map((value) => {
+        // the value as SnapGene stored it, when it still denotes this value
+        const i = stored.findIndex((v) => v.key === key && v.value === value);
+        if (i >= 0) {
+          const v = stored.splice(i, 1)[0];
+          if (cleanQualifierValue(key, storedQualifierValue(v.text, v.predef, undefined)) === value) {
+            return xmlElement('V', [['text', v.text], ['predef', v.predef], ...Object.entries(v.attributes ?? {})]);
+          }
+        }
+        return INTEGER_QUALIFIERS.has(key) && /^(0|-?[1-9]\d*)$/.test(value)
           ? xmlElement('V', [['int', value]])
-          : xmlElement('V', [['text', storeOneLine(value, `${who} /${clip(key)}`, changedText)]]),
-      )
+          : xmlElement('V', [['text', storeOneLine(value, `${who} /${clip(key)}`, changedText)]]);
+      })
       .join('');
     xml += xmlElement('Q', [['name', key]], valueXml);
   }
@@ -543,6 +593,9 @@ function writtenReadingFrame(feature: Feature, who: string, warnings: ParseWarni
  * A `<Feature>` element and the colour written for its segments; undefined when no segment can be
  * written. Text fields that will not read back as written are added to `changedText`.
  */
+/** `<Feature>` attribute order as SnapGene writes it (TALED file, SnapGene 8). */
+const FEATURE_ATTRIBUTE_ORDER = ['translationMW', 'swappedSegmentNumbering', 'allowSegmentOverlaps', 'cleavageArrows', 'readingFrame', 'consecutiveTranslationNumbering', 'consecutiveNumberingStartsFrom', 'hitsStopCodon', 'maxRunOn', 'maxFusedRunOn', 'detectionMode', 'visible'];
+
 function buildFeatureXml(
   feature: Feature,
   recentId: number,
@@ -550,6 +603,7 @@ function buildFeatureXml(
   topology: Topology,
   warnings: ParseWarning[],
   changedText: string[],
+  details?: SnapGeneFeatureDetails,
 ): { xml: string; color: string } | undefined {
   const name = feature.name.trim() || featureLabel(feature.type, feature.qualifiers);
   const type = feature.type.trim() || DEFAULT_FEATURE_TYPE;
@@ -564,6 +618,7 @@ function buildFeatureXml(
   const parts = segmentNamesFromParts(feature, segments.length);
   const color = featureColor(feature, type, who, warnings);
   const translated = type === 'CDS' ? '1' : undefined;
+  let segmentIndex = 0;
 
   let content = '';
   for (const piece of layout.pieces) {
@@ -577,28 +632,37 @@ function buildFeatureXml(
           ['range', range],
           ['color', color],
           ['type', 'standard'],
-          ['translated', translated],
+          ['translated', details?.translatedSegments ? (details.translatedSegments[segmentIndex++] ? '1' : undefined) : translated],
         ]);
   }
-  content += buildQualifiersXml(feature.qualifiers, parts?.source, who, warnings, changedText);
-  const readingFrame = writtenReadingFrame(feature, who, warnings);
-  // Attribute order as written by SnapGene (fixtures). SnapGene hides 'source' features
-  // (visible="0" in PlasmidPop's frame_test.dna, written by SnapGene from a GenBank import).
-  const xml = xmlElement(
-    'Feature',
-    [
-      ['recentID', String(recentId)],
-      ['name', storeOneLine(name, `${who} name`, changedText)],
-      ['directionality', feature.strand === 1 ? '1' : feature.strand === -1 ? '2' : feature.bidirectional ? '3' : undefined],
-      ['type', type],
-      ['swappedSegmentNumbering', feature.strand === -1 ? '1' : undefined],
-      ['allowSegmentOverlaps', layout.overlaps ? '1' : '0'],
-      ['readingFrame', readingFrame],
-      ['consecutiveTranslationNumbering', '1'],
-      ['visible', type === 'source' ? '0' : undefined],
-    ],
-    content,
-  );
+  content += buildQualifiersXml(feature.qualifiers, parts?.source, who, warnings, changedText, details, name);
+  const computedReadingFrame = writtenReadingFrame(feature, who, warnings);
+  // The attributes SnapGene stored with the feature are written back; those the record's fields
+  // determine are recomputed. SnapGene hides 'source' features (visible="0" in PlasmidPop's
+  // frame_test.dna, written by SnapGene from a GenBank import).
+  const stored: Record<string, string> = { ...(details?.attributes ?? {}) };
+  // With details, only the attributes SnapGene stored are written (a feature of a history node has fewer).
+  const own: Record<string, string | undefined> = {
+    swappedSegmentNumbering: feature.strand === -1 ? '1' : stored.swappedSegmentNumbering,
+    allowSegmentOverlaps: details ? stored.allowSegmentOverlaps : layout.overlaps ? '1' : '0',
+    readingFrame: details ? (stored.readingFrame !== undefined ? computedReadingFrame : undefined) : computedReadingFrame,
+    consecutiveTranslationNumbering: details ? stored.consecutiveTranslationNumbering : '1',
+    visible: details ? stored.visible : type === 'source' ? '0' : undefined,
+  };
+  const attributes: Array<readonly [string, string | undefined]> = [
+    ['recentID', String(recentId)],
+    ['name', details?.richName !== undefined && richTextToPlain(details.richName, 'line') === name ? details.richName : storeOneLine(name, `${who} name`, changedText)],
+    ['directionality', feature.strand === 1 ? '1' : feature.strand === -1 ? '2' : feature.bidirectional ? '3' : undefined],
+  ];
+  const typeIndex = FEATURE_ATTRIBUTE_ORDER.indexOf('swappedSegmentNumbering');
+  const ordered = [...FEATURE_ATTRIBUTE_ORDER.slice(0, typeIndex), 'type', ...FEATURE_ATTRIBUTE_ORDER.slice(typeIndex)];
+  for (const k of ordered) {
+    if (k === 'type') attributes.push(['type', type]);
+    else attributes.push([k, k in own ? own[k] : stored[k]]);
+    delete stored[k];
+  }
+  for (const [k, v] of Object.entries(stored)) attributes.push([k, v]);
+  const xml = xmlElement('Feature', attributes, content);
   return { xml, color };
 }
 
@@ -611,13 +675,20 @@ function buildFeatureXml(
  * Names and values whose line breaks or spacing will not read back are listed in `changedText`
  * (labels such as `Feature "lacZ" /note`), for one warning about all text fields.
  */
-export function buildFeaturesXml(features: readonly Feature[], seqLength: number, topology: Topology, warnings: ParseWarning[], changedText: string[] = []): string | undefined {
+export function buildFeaturesXml(features: readonly Feature[], seqLength: number, topology: Topology, warnings: ParseWarning[], changedText: string[] = [], details?: SnapGeneDetails): string | undefined {
   const written: string[] = [];
   let fuzzy = 0;
   let reverseColors = 0;
+  // SnapGene's own recentIDs are kept when every feature has one and they are distinct; otherwise they are renumbered
+  const storedIds = features.map((f) => details?.features[f.id]?.id);
+  const keepIds = storedIds.every((id) => id !== undefined) && new Set(storedIds).size === storedIds.length;
+  let maxId = -1;
   for (const feature of features) {
-    const built = buildFeatureXml(feature, written.length, seqLength, topology, warnings, changedText);
+    const d = details?.features[feature.id];
+    const recentId = keepIds ? d!.id : written.length;
+    const built = buildFeatureXml(feature, recentId, seqLength, topology, warnings, changedText, d);
     if (built === undefined) continue;
+    maxId = Math.max(maxId, recentId);
     written.push(built.xml);
     if (feature.partialStart === true || feature.partialEnd === true) fuzzy++;
     if (feature.reverseColor !== undefined && normalizeColor(feature.reverseColor) !== built.color) reverseColors++;
@@ -629,5 +700,6 @@ export function buildFeaturesXml(features: readonly Feature[], seqLength: number
     warnings.push({ message: `${reverseColors} feature(s) have a reverse colour (a separate colour for the reverse strand), which SnapGene files cannot store; only the forward colour was written.` });
   }
   if (written.length === 0) return undefined;
-  return `<?xml version="1.0"?>${xmlElement('Features', [['nextValidID', String(written.length)]], written.join(''))}\n`;
+  const nextValidId = keepIds && details?.nextFeatureId !== undefined && details.nextFeatureId > maxId ? details.nextFeatureId : maxId + 1;
+  return `<?xml version="1.0"?>${xmlElement('Features', [['nextValidID', String(nextValidId)]], written.join(''))}\n`;
 }
