@@ -2,7 +2,7 @@ import net from 'node:net';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
-// Tauri expects a fixed dev-server port; TAURI_DEV_HOST is set when developing for mobile devices.
+// Tauri expects a fixed dev-server port; TAURI_DEV_HOST overrides the bind host when set.
 const host = process.env.TAURI_DEV_HOST;
 const DEV_PORT = 1420;
 

@@ -7,7 +7,7 @@ import { annotateCommonFeatures, extractRange, normalizeDna, normalizeRange, pai
 import { hasSelectedBases } from '@hhereditas/viewer';
 import { isDirty, type DocumentState } from '../state/documents';
 import { getActiveDocument, useApp } from '../state/store';
-import { openWithDialog, saveDocument } from './files';
+import { exportDocument, openWithDialog, saveDocument } from './files';
 
 /** Text of the selected bases (top strand), or null without a selection. */
 export function selectedText(doc: DocumentState | null): string | null {
@@ -226,4 +226,4 @@ export async function resolveClosePrompt(answer: 'save' | 'discard' | 'cancel', 
   }
 }
 
-export { openWithDialog, saveDocument };
+export { exportDocument, openWithDialog, saveDocument };

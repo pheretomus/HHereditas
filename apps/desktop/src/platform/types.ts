@@ -45,11 +45,11 @@ export interface PlatformApi {
   closeWindow: () => void;
 }
 
-/** File-dialog filters, GenBank first (the default format). */
+/** File-dialog filters, GenBank first (the default format for new documents). */
 export const SAVE_FORMATS: readonly { format: FileFormat; name: string; extension: string }[] = [
   { format: 'genbank', name: 'GenBank', extension: 'gb' },
+  { format: 'snapgene', name: 'SnapGene', extension: 'dna' },
   { format: 'fasta', name: 'FASTA', extension: 'fasta' },
-  { format: 'snapgene', name: 'SnapGene (experimental)', extension: 'dna' },
 ];
 
 export function extensionOf(format: FileFormat): string {

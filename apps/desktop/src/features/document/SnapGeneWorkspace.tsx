@@ -132,6 +132,7 @@ import {
   deletePrimerCommand,
   setPrimersHiddenCommand,
   detectCommonFeaturesCommand,
+  exportDocument,
   openSelectionAsDocument,
   openWithDialog,
   requestClose,
@@ -153,7 +154,6 @@ import {
   ENZYME_DISPLAY_NAMES,
 } from "../../state/analysis";
 import {
-  isDirty,
   redoLabel,
   undoLabel,
   type DocumentState,
@@ -161,6 +161,7 @@ import {
 import { useSettings } from "../../state/settings";
 import { useApp } from "../../state/store";
 import { DocumentView, type DocumentLayerShow } from "./DocumentView";
+import { HistoryView, countHistoryNodes } from "./HistoryView";
 import styles from "./SnapGeneWorkspace.module.css";
 
 export type SnapGeneTab =
@@ -1071,32 +1072,17 @@ export function SnapGeneWorkspace({
                 <MenuSubTrigger icon={<Save />}>Export Sequence</MenuSubTrigger>
                 <MenuSubContent>
                   <MenuItem
-                    onSelect={() =>
-                      app.openSheet("save-as", {
-                        defaultName: record.name,
-                        format: "snapgene",
-                      })
-                    }
+                    onSelect={() => void exportDocument("snapgene")}
                   >
                     SnapGene DNA (.dna)…
                   </MenuItem>
                   <MenuItem
-                    onSelect={() =>
-                      app.openSheet("save-as", {
-                        defaultName: record.name,
-                        format: "genbank",
-                      })
-                    }
+                    onSelect={() => void exportDocument("genbank")}
                   >
                     GenBank (.gb / .gbk)…
                   </MenuItem>
                   <MenuItem
-                    onSelect={() =>
-                      app.openSheet("save-as", {
-                        defaultName: record.name,
-                        format: "fasta",
-                      })
-                    }
+                    onSelect={() => void exportDocument("fasta")}
                   >
                     FASTA (.fa / .fasta)…
                   </MenuItem>
@@ -2731,7 +2717,7 @@ export function SnapGeneWorkspace({
                 onSetPrimersHidden={setPrimersHiddenCommand}
               />
             ) : (
-              <HistoryTableView doc={doc} />
+              <HistoryView doc={doc} />
             )}
           </div>
 
@@ -2876,6 +2862,11 @@ export function SnapGeneWorkspace({
                 onClick={() => switchTab("history")}
               >
                 History
+                {record.history ? (
+                  <span className={styles.viewTabBadge}>
+                    {countHistoryNodes(record.history.root)}
+                  </span>
+                ) : null}
               </button>
             </div>
 
@@ -4295,70 +4286,4 @@ function PrimersTableView({
   );
 }
 
-function HistoryTableView({ doc }: { doc: DocumentState }) {
-  const app = useApp.getState();
-  const undoSteps = doc.history.undo;
-  const redoSteps = doc.history.redo;
 
-  return (
-    <div className={styles.tableView}>
-      <div className={styles.tableToolbar}>
-        <div className={styles.tableToolbarLeft}>
-          <span className={styles.tableToolbarTitle}>
-            History — {doc.record.name}
-          </span>
-        </div>
-        <div className={styles.tableToolbarRight}>
-          <Button
-            size="sm"
-            icon={<Undo2 />}
-            disabled={undoSteps.length === 0}
-            onClick={() => app.undo()}
-          >
-            Undo
-          </Button>
-          <Button
-            size="sm"
-            icon={<Redo2 />}
-            disabled={redoSteps.length === 0}
-            onClick={() => app.redo()}
-          >
-            Redo
-          </Button>
-        </div>
-      </div>
-      <div className={styles.tableScroll}>
-        <table className={styles.dataTable}>
-          <thead>
-            <tr>
-              <th>Step</th>
-              <th>Operation</th>
-              <th>Sequence Length</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr className={styles.dataTableRowSelected}>
-              <td style={{ fontWeight: 700 }}>Current</td>
-              <td style={{ fontWeight: 600 }}>
-                {doc.record.name} ({doc.record.topology})
-              </td>
-              <td className="hh-mono">{formatInt(doc.record.seq.length)} bp</td>
-              <td>{isDirty(doc) ? "Edited (Unsaved)" : "Saved / Initial"}</td>
-            </tr>
-            {[...undoSteps].reverse().map((step, idx) => (
-              <tr key={`u-${idx}`}>
-                <td>-{idx + 1}</td>
-                <td>{step.label}</td>
-                <td className="hh-mono">
-                  {formatInt(step.record.seq.length)} bp
-                </td>
-                <td>Undo available</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}

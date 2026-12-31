@@ -133,20 +133,25 @@ async function chooseTarget(docId: string, defaultName: string, format: FileForm
 }
 
 /**
- * Save a document. Save writes back to its file when that is a GenBank or FASTA file; new
- * documents, browser documents and SnapGene sources go through Save As (SnapGene writing is
- * experimental, so it is never chosen silently). Resolves true when the document was written.
+ * Save a document. Save writes back in place to GenBank, FASTA and SnapGene (.dna) files; new
+ * documents and browser documents go through Save As. Resolves true when the document was written.
  */
 export async function saveDocument(docId: string | null = getActiveDocument()?.id ?? null, saveAs = false): Promise<boolean> {
   const app = useApp.getState();
   const doc = app.documents.find((d) => d.id === docId);
   if (!doc) return false;
+  const canSaveSnapGene = doc.record.molecule === 'DNA';
   let target: SaveTarget | null;
-  const inPlace = !saveAs && doc.filePath && doc.fileName && (doc.format === 'genbank' || doc.format === 'fasta');
+  const inPlace =
+    !saveAs &&
+    doc.filePath &&
+    doc.fileName &&
+    (doc.format === 'genbank' || doc.format === 'fasta' || (doc.format === 'snapgene' && canSaveSnapGene));
   if (inPlace) {
     target = { path: doc.filePath, name: doc.fileName!, format: doc.format! };
   } else {
-    const format: FileFormat = doc.format === 'fasta' ? 'fasta' : 'genbank';
+    const format: FileFormat =
+      doc.format === 'snapgene' && canSaveSnapGene ? 'snapgene' : doc.format === 'fasta' ? 'fasta' : 'genbank';
     target = await chooseTarget(doc.id, defaultFileName(doc.fileName ?? doc.record.name, format), format);
   }
   if (!target) return false;
@@ -165,6 +170,34 @@ export async function saveDocument(docId: string | null = getActiveDocument()?.i
     return true;
   } catch (e) {
     useApp.getState().flash(`Could not save ${target.name}: ${e instanceof Error ? e.message : String(e)}`, 'error');
+    return false;
+  }
+}
+
+/**
+ * Export a copy of the document in `format` without changing its open file path or saved format.
+ */
+export async function exportDocument(format: FileFormat, docId: string | null = getActiveDocument()?.id ?? null): Promise<boolean> {
+  const app = useApp.getState();
+  const doc = app.documents.find((d) => d.id === docId);
+  if (!doc) return false;
+  if (format === 'snapgene' && doc.record.molecule !== 'DNA') {
+    app.flash('Only DNA sequences can be exported as SnapGene (.dna) files', 'error');
+    return false;
+  }
+  const target = await chooseTarget(doc.id, defaultFileName(doc.fileName ?? doc.record.name, format), format);
+  if (!target) return false;
+  const record = useApp.getState().documents.find((d) => d.id === doc.id)?.record ?? doc.record;
+  try {
+    const { data, warnings } = serialize(record, target.format);
+    await platform.writeFile(target, data);
+    const verb = target.path ? 'Exported' : 'Downloaded';
+    useApp
+      .getState()
+      .flash(warnings.length ? `${verb} ${target.name} (${warnings.length} item${warnings.length > 1 ? 's' : ''} not representable in this format)` : `${verb} ${target.name}`);
+    return true;
+  } catch (e) {
+    useApp.getState().flash(`Could not export ${target.name}: ${e instanceof Error ? e.message : String(e)}`, 'error');
     return false;
   }
 }

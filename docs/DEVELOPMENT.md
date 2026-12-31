@@ -4,10 +4,10 @@ HHereditas is an npm-workspaces monorepo:
 
 | Path | What it is |
 |---|---|
-| `packages/core` | `@hhereditas/core` — pure-TypeScript sequence engine (file formats, enzymes, primers, cloning, gel). No DOM / Node APIs, so it runs in the desktop app, the future mobile viewer and tests alike. |
+| `packages/core` | `@hhereditas/core` — pure-TypeScript sequence engine (file formats, enzymes, primers, alignment, cloning, gel). No DOM / Node APIs, so it runs in the desktop app, web workers and tests alike. |
 | `packages/ui` | `@hhereditas/ui` — design tokens (`src/styles/tokens.css`, light + dark) and macOS-style UI primitives. |
-| `packages/viewer` | `@hhereditas/viewer` — interactive visualizations: circular map, linear map, sequence view, gel. |
-| `apps/desktop` | The Tauri 2 desktop app (React 19 + Vite 8). `src-tauri/` is the thin Rust shell. |
+| `packages/viewer` | `@hhereditas/viewer` — interactive visualizations: circular map, linear map, sequence view, gel, and aligned chromatogram trace panel. |
+| `apps/desktop` | The Tauri 2 desktop app (React 19 + Vite 8). `src-tauri/` is the thin Rust shell for Windows, macOS, and Linux. |
 | `tools/oracle` | Python reference implementations (Biopython, primer3, pydna) used to generate test fixtures. |
 | `tools/icon` | App icon source and generator. |
 

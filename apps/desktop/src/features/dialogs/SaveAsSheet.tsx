@@ -40,7 +40,6 @@ export function SaveAsSheet({ open, defaultName, format: initialFormat }: { open
         <Field label="Format">
           <Select value={format} onValueChange={changeFormat} options={SAVE_FORMATS.map((f) => ({ value: f.format, label: f.name }))} width="100%" />
         </Field>
-        {format === 'snapgene' ? <p className={styles.hint}>SnapGene writing is experimental: keep a GenBank copy.</p> : null}
         {format === 'fasta' ? <p className={styles.hint}>FASTA stores only the sequence: features and primers are not saved.</p> : null}
       </div>
     </Sheet>

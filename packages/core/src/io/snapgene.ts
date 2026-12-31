@@ -1,11 +1,12 @@
 /**
- * SnapGene `.dna` files: reader and (experimental) writer.
+ * SnapGene `.dna` files: reader and writer.
  *
- * Format overview (reverse-engineered; see `snapgene-binary.ts` for sources): a sequence of
- * packets `[type][uint32 BE length][payload]`, starting with the cookie (0x09). HHereditas
- * reads the DNA packet (0x00: flags + bases), the features (0x0A), primers (0x05), notes (0x06)
- * and sequence properties (0x08, sticky ends) packets; everything else (history, enzyme
- * caches, alignments, traces, ...) is skipped silently.
+ * Format overview (see `snapgene-binary.ts` for packet layout): a sequence of packets
+ * `[type][uint32 BE length][payload]`, starting with the cookie (0x09). HHereditas reads and
+ * writes DNA (0x00), site caches (0x03), primers (0x05), notes (0x06), cloning history
+ * (0x07/0x0B), sequence properties (0x08), features (0x0A), enzyme settings (0x0D/0x0E/0x1C),
+ * aligned reads & chromatograms (0x10/0x11/0x12/0x1B), base colours (0x14), folding caches
+ * (0x22), and search history (0x23).
  *
  * Coordinates follow types.ts: SnapGene's 1-based inclusive ranges become 0-based half-open
  * ranges; a range that wraps the origin of a circular sequence becomes one segment with
@@ -217,7 +218,7 @@ function countUnrepresentableCharacters(record: SeqRecord): number {
 }
 
 /**
- * EXPERIMENTAL. Write a DNA record as a SnapGene `.dna` file and report everything that could
+ * Write a DNA record as a SnapGene `.dna` file and report everything that could
  * not be represented exactly (see {@link writeSnapGene}).
  *
  * @throws Error if the record is not DNA, RangeError if `options.now` is an invalid date.
@@ -251,7 +252,7 @@ export function writeSnapGeneWithWarnings(record: SeqRecord, options: SnapGeneWr
 }
 
 /**
- * EXPERIMENTAL. Write a DNA record as a SnapGene `.dna` file, mimicking the files SnapGene
+ * Write a DNA record as a SnapGene `.dna` file, mimicking the files SnapGene
  * itself writes (packet order, cookie, XML layout and attributes). Round trip:
  * `parseSnapGene(writeSnapGene(r))` gives back `r` up to regenerated ids, the record name
  * (SnapGene files store none; it comes from the file name), refreshed time stamps and the

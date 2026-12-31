@@ -1,30 +1,21 @@
-# HHereditas — progress & next steps (handoff)
+# HHereditas — Project Status & Notes
 
-Live progress: every agent keeps a log in `docs/progress/<stage>-<module>.md` (goal, done, current
-state, open problems, next steps). Read those first when resuming after an interruption.
+> Historical early-build specs and review logs are archived under `docs/progress/`.
 
-## Where things are written down
-- `docs/progress/specs/` — specs: `_common-core.md`, `_common-ui.md` (shared rules), `core-*.md`,
-  `ui-*.md`, `app-integration.md` (the next stage).
-- `docs/progress/findings/` — adversarial review findings and implementer/fix reports per module.
-- `docs/progress/api/` — API summaries written by the final verifiers (inputs for integration).
+## Current State (`v0.1.6`)
 
-## Status (in progress)
-- Core engine (`packages/core`): all 7 modules implemented and reviewed; workflow
-  `core-engine-finish` is completing the review fixes, verifying each module, then building the
-  cloning module (implement → 2 reviews → fix → verify).
-- UI (`packages/ui`, `packages/viewer`, `apps/desktop/src/shell`): workflow `ui-components-finish`
-  is finishing the design system + shell, circular and linear maps, then design/interaction review,
-  fixes and verification for all five components (sequence view and gel are already built).
-- Desktop shell (`apps/desktop/src-tauri`): compiles (`cargo build`) and runs under WSLg; file
-  associations, single instance, window state, file permissions done.
+- **Core engine (`packages/core`)**: Complete pure-TypeScript implementation covering GenBank/ApE/FASTA/SnapGene `.dna` full-fidelity I/O (including cloning history `0x07`/`0x0B`, ZTR chromatograms `0x10`/`0x12`, BGZF BAM `0x1B`, base colors `0x14`, enzyme settings `0x0D`/`0x0E`/`0x1C`, search history `0x23`, folding cache `0x22`), restriction enzymes & virtual gel, primer analysis, Sanger reference alignment (`sanger-aligner.ts`), and cloning operations.
+- **UI & Viewer (`packages/ui`, `packages/viewer`)**: Design system, circular & linear maps, virtualized sequence view (with per-strand Color Bases), virtual gel view, and aligned chromatogram trace panel (`AlignedReadsPanel`).
+- **Desktop app (`apps/desktop`)**: Tauri 2 desktop application for Windows, macOS, and Linux with native file associations, drag-and-drop, in-app signed updater, first-class `.dna`/`.gb`/`.fasta` save and export, SnapGene-style Feature/Primer editors, cloning wizards, Color Bases, per-document enzyme settings, and the SnapGene cloning history tree viewer (`HistoryView`).
+- **Platform scope**: Desktop only (Windows, macOS, Linux). The experimental Android viewer workspace has been removed.
 
-## Next
-1. Integration per `docs/progress/specs/app-integration.md` (store, file open/save, wiring, panels,
-   digest/gel, primers, cloning wizards, export, settings), then E2E tests and a visual review.
-2. `npm run tauri dev -w @hhereditas/desktop` smoke test of the full app.
+## Useful Commands
 
-## Resuming after an interruption
-1. `git status` / `git log` — commits mark completed stages.
-2. Read `docs/progress/*.md` logs of the stage that was running.
-3. Re-run that stage only (scripts are in the session's workflow folder; copies in the scratchpad).
+```bash
+npm run typecheck
+npm test
+npm run dev
+npm run tauri dev -w @hhereditas/desktop
+```
+
+See [`docs/DEVELOPMENT.md`](DEVELOPMENT.md) for full setup, test oracle, and release instructions.

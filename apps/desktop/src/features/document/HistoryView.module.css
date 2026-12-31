@@ -1,0 +1,414 @@
+/* SnapGene cloning history tree & session edit history view */
+
+.historyView {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #ffffff;
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  background: #fafafa;
+  border-bottom: 1px solid #e5e5e5;
+}
+
+.toolbarLeft,
+.toolbarRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.toolbarTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: #111814;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cloningLayout {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.treePane {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+  padding: 14px 18px 80px;
+}
+
+.treeHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 11.5px;
+  color: #5b6860;
+}
+
+.treeBranch {
+  display: flex;
+  flex-direction: column;
+}
+
+.childrenList {
+  position: relative;
+  margin-left: 19px;
+  padding-left: 18px;
+  border-left: 1.5px solid #d7e2db;
+}
+
+.nodeCard {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 9px 12px;
+  border: 1px solid #e3e8e5;
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.treeBranch[data-depth]:not([data-depth='0']) > .nodeCard::before {
+  content: '';
+  position: absolute;
+  left: -19px;
+  top: 50%;
+  width: 18px;
+  height: 1.5px;
+  background: #d7e2db;
+}
+
+.nodeCard:hover {
+  border-color: #b7cbc0;
+  background: #f9fbfa;
+}
+
+.nodeCardSelected {
+  border-color: var(--hh-accent);
+  background: rgba(22, 121, 75, 0.06);
+  box-shadow: 0 0 0 1px rgba(22, 121, 75, 0.16);
+}
+
+.nodeExpandCell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  flex: none;
+}
+
+.expandBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #5b6860;
+  cursor: pointer;
+}
+
+.expandBtn:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: #111814;
+}
+
+.leafDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #b8c6be;
+}
+
+.miniGlyph {
+  flex: none;
+}
+
+.nodeMain {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.nodeTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nodeName {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #111814;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 360px;
+}
+
+.badgeCurrent {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--hh-accent);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.badgeMuted {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eef1ef;
+  color: #64746b;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.opPill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(22, 121, 75, 0.11);
+  color: #0f5c38;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.nodeMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: #5b6860;
+}
+
+.nodeSummary {
+  color: #2b352f;
+  font-weight: 500;
+}
+
+.nodeActions {
+  flex: none;
+}
+
+/* ---- Right Detail Inspector Pane ---- */
+.detailPane {
+  display: flex;
+  flex: 0 0 320px;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 16px 80px;
+  background: #fafafa;
+  border-left: 1px solid #e2e6e3;
+}
+
+.detailHero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e5e8e6;
+  text-align: center;
+}
+
+.detailHeroText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+
+.detailTitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #111814;
+  overflow-wrap: anywhere;
+}
+
+.detailSubtitle {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--hh-accent);
+}
+
+.currentHint {
+  font-size: 11px;
+  color: #6b786f;
+}
+
+.metaGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.metaGrid dt {
+  font-size: 10.5px;
+  color: #6b786f;
+}
+
+.metaGrid dd {
+  margin: 1px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1f2923;
+}
+
+.detailSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid #e7ebe8;
+}
+
+.detailSection h4 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #5b6860;
+}
+
+.detailList {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  color: #1f2923;
+}
+
+.monoWrap {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: #47544c;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.featureChipList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.featureChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid #e0e5e2;
+  border-radius: 999px;
+  background: #ffffff;
+  font-size: 11px;
+  color: #1f2923;
+}
+
+.featureDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.featureMore {
+  padding: 2px 6px;
+  font-size: 11px;
+  color: #6b786f;
+}
+
+/* ---- Session Edit History Table ---- */
+.sessionPane {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.emptyCloningNotice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  background: #f5f8f6;
+  border-bottom: 1px solid #e5ece8;
+  font-size: 11.5px;
+  color: #4b5d53;
+}
+
+.tableScroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 16px 72px;
+}
+
+.dataTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  text-align: left;
+}
+
+.dataTable th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 10px;
+  background: #f6f6f6;
+  border-bottom: 1px solid #dadada;
+  color: #37413b;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dataTable td {
+  padding: 7px 10px;
+  border-bottom: 1px solid #f0f0f0;
+  color: #1f2923;
+  vertical-align: middle;
+}
+
+.dataTableRowSelected {
+  background: rgba(0, 0, 0, 0.06);
+}

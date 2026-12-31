@@ -2,7 +2,7 @@
   "name": "@hhereditas/ui",
   "version": "0.1.0",
   "private": true,
-  "description": "HHereditas design system: tokens, theme and macOS-style UI primitives shared by the desktop app and the future mobile viewer.",
+  "description": "HHereditas design system: tokens, theme and macOS-style UI primitives for HHereditas.",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

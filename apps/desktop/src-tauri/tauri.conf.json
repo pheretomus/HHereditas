@@ -1,7 +1,7 @@
 {
   "$schema": "../../../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "HHereditas",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "identifier": "com.hhereditas.app",
   "build": {
     "frontendDist": "../dist",
@@ -42,9 +42,6 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "android": {
-      "debugApplicationIdSuffix": ".debug"
-    },
     "category": "Utility",
     "shortDescription": "Free DNA sequence viewer and cloning designer",
     "longDescription": "HHereditas is a free, offline plasmid map viewer and molecular cloning design tool.",
