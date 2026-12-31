@@ -32,6 +32,16 @@ export interface PlatformApi {
    */
   chooseSaveTarget: (defaultName: string, format: FileFormat) => Promise<SaveTarget | null | undefined>;
   writeFile: (target: SaveTarget, data: Uint8Array | string) => Promise<void>;
+  /** Save an exported asset (e.g. PNG/SVG map image) via native dialog or browser download; null when cancelled. */
+  saveExportedFile: (options: {
+    defaultName: string;
+    filterName: string;
+    extension: string;
+    mimeType: string;
+    data: Uint8Array | string;
+  }) => Promise<string | null>;
+  /** Rename a file on disk within its current folder (desktop app only). */
+  renameFile?: (fromPath: string, toPath: string) => Promise<void>;
   setTitle: (title: string) => void;
   /** Files the operating system asks the app to open (double-click, "Open With", second launch). */
   onOpenPaths: (cb: (paths: string[]) => void) => () => void;

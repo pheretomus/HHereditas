@@ -64,6 +64,21 @@ export const tauriPlatform: PlatformApi = {
     else await writeFile(target.path, data);
   },
 
+  saveExportedFile: async ({ defaultName, filterName, extension, data }) => {
+    const path = await save({
+      defaultPath: defaultName,
+      filters: [{ name: filterName, extensions: [extension] }],
+    });
+    if (!path) return null;
+    if (typeof data === 'string') await writeTextFile(path, data);
+    else await writeFile(path, data);
+    return fileNameOf(path);
+  },
+
+  renameFile: async (fromPath, toPath) => {
+    await invoke('rename_document_file', { from: fromPath, to: toPath });
+  },
+
   setTitle: (title) => {
     document.title = title;
     getCurrentWindow()

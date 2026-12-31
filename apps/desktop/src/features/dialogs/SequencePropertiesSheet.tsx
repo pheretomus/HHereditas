@@ -14,11 +14,13 @@ import {
   rotateOrigin,
   searchSequence,
   setTopology,
+  validatePlasmidName,
 } from '@hhereditas/core';
 import { Button, Checkbox, Field, SegmentedControl, Select, Sheet, TextField } from '@hhereditas/ui';
 import { hasSelectedBases } from '@hhereditas/viewer';
 import { Crosshair, FlipHorizontal2, RotateCw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { renameDocument } from '../../app/files';
 import type { DocumentState } from '../../state/documents';
 import { useApp } from '../../state/store';
 import styles from './forms.module.css';
@@ -135,6 +137,11 @@ export function SequencePropertiesSheet({ open, doc, initialTab = 'properties' }
 
   const parsedOrigin1 = Number(newOrigin1.replace(/,/g, '').trim());
   const originValid = Number.isInteger(parsedOrigin1) && parsedOrigin1 >= 1 && parsedOrigin1 <= Math.max(1, seqLen);
+  const nameChanged = !!doc && name !== doc.record.name;
+  const nameValidation = useMemo(
+    () => (nameChanged ? validatePlasmidName(name) : { valid: true }),
+    [nameChanged, name],
+  );
 
   const setOriginFromCaret = () => {
     if (!doc || seqLen === 0) return;
@@ -144,62 +151,89 @@ export function SequencePropertiesSheet({ open, doc, initialTab = 'properties' }
     setNewOrigin1(String(pos0 + 1));
   };
 
-  const applyChanges = () => {
-    if (!doc) return;
+  const applyChanges = async () => {
+    if (!doc || !nameValidation.valid) return;
     const app = useApp.getState();
 
-    app.change((rec) => {
-      let updated: SeqRecord = {
-        ...rec,
-        name: name.trim() || rec.name,
-        description: description.trim(),
-        molecule,
-        meta: {
-          ...rec.meta,
-          ...(organism.trim() ? { organism: organism.trim() } : {}),
-          extras: {
-            ...(rec.meta.extras ?? {}),
-            DamMethylated: dam ? '1' : '0',
-            DcmMethylated: dcm ? '1' : '0',
-            EcoKIMethylated: ecoki ? '1' : '0',
-            SingleStranded: strandedness === 'single' ? '1' : '0',
-            UpstreamModification: fivePrimePhosphorylated ? "5'-Phosphate" : 'Dephosphorylated',
-            DownstreamModification: fivePrimePhosphorylated ? "5'-Phosphate" : 'Dephosphorylated',
+    if (nameChanged) {
+      const ok = await renameDocument(name, doc.id);
+      if (!ok) return;
+    }
+
+    const current = useApp.getState().documents.find((d) => d.id === doc.id)?.record ?? doc.record;
+    const prevExtras = current.meta.extras ?? {};
+    const nextLeftLen = Math.max(0, Math.min(30, Number.parseInt(leftEndLen, 10) || 0));
+    const nextRightLen = Math.max(0, Math.min(30, Number.parseInt(rightEndLen, 10) || 0));
+    const otherPropsChanged =
+      description.trim() !== (current.description ?? '') ||
+      (organism.trim() || undefined) !== (current.meta.organism || undefined) ||
+      topology !== current.topology ||
+      molecule !== current.molecule ||
+      (strandedness === 'single' ? '1' : '0') !== (prevExtras.SingleStranded === '1' ? '1' : '0') ||
+      (dam ? '1' : '0') !== (prevExtras.DamMethylated !== '0' ? '1' : '0') ||
+      (dcm ? '1' : '0') !== (prevExtras.DcmMethylated !== '0' ? '1' : '0') ||
+      (ecoki ? '1' : '0') !== (prevExtras.EcoKIMethylated === '1' ? '1' : '0') ||
+      fivePrimePhosphorylated !== (prevExtras.UpstreamModification !== 'Dephosphorylated') ||
+      (topology === 'linear' &&
+        ((current.ends?.left.kind ?? 'blunt') !== (nextLeftLen === 0 ? 'blunt' : leftEndKind) ||
+          (current.ends?.left.length ?? 0) !== (leftEndKind === 'blunt' ? 0 : nextLeftLen) ||
+          (current.ends?.right.kind ?? 'blunt') !== (nextRightLen === 0 ? 'blunt' : rightEndKind) ||
+          (current.ends?.right.length ?? 0) !== (rightEndKind === 'blunt' ? 0 : nextRightLen))) ||
+      (topology === 'circular' && originValid && parsedOrigin1 !== 1 && seqLen > 0) ||
+      (flipOnApply && seqLen > 0);
+
+    if (otherPropsChanged) {
+      app.change((rec) => {
+        let updated: SeqRecord = {
+          ...rec,
+          description: description.trim(),
+          molecule,
+          meta: {
+            ...rec.meta,
+            ...(organism.trim() ? { organism: organism.trim() } : {}),
+            extras: {
+              ...(rec.meta.extras ?? {}),
+              DamMethylated: dam ? '1' : '0',
+              DcmMethylated: dcm ? '1' : '0',
+              EcoKIMethylated: ecoki ? '1' : '0',
+              SingleStranded: strandedness === 'single' ? '1' : '0',
+              UpstreamModification: fivePrimePhosphorylated ? "5'-Phosphate" : 'Dephosphorylated',
+              DownstreamModification: fivePrimePhosphorylated ? "5'-Phosphate" : 'Dephosphorylated',
+            },
           },
-        },
-      };
-
-      if (updated.topology !== topology) {
-        updated = setTopology(updated, topology);
-      }
-
-      if (topology === 'linear') {
-        const lLen = Math.max(0, Math.min(30, Number.parseInt(leftEndLen, 10) || 0));
-        const rLen = Math.max(0, Math.min(30, Number.parseInt(rightEndLen, 10) || 0));
-        const ends: FragmentEnds = {
-          left: { kind: lLen === 0 ? 'blunt' : leftEndKind, length: leftEndKind === 'blunt' ? 0 : lLen },
-          right: { kind: rLen === 0 ? 'blunt' : rightEndKind, length: rightEndKind === 'blunt' ? 0 : rLen },
         };
-        updated = { ...updated, ends };
-      }
 
-      if (updated.topology === 'circular' && originValid && parsedOrigin1 !== 1 && seqLen > 0) {
-        updated = rotateOrigin(updated, parsedOrigin1 - 1);
-      }
+        if (updated.topology !== topology) {
+          updated = setTopology(updated, topology);
+        }
 
-      if (flipOnApply && seqLen > 0) {
-        updated = reverseComplementRecord(updated);
-      }
+        if (topology === 'linear') {
+          const ends: FragmentEnds = {
+            left: { kind: nextLeftLen === 0 ? 'blunt' : leftEndKind, length: leftEndKind === 'blunt' ? 0 : nextLeftLen },
+            right: { kind: nextRightLen === 0 ? 'blunt' : rightEndKind, length: rightEndKind === 'blunt' ? 0 : nextRightLen },
+          };
+          updated = { ...updated, ends };
+        }
 
-      return updated;
-    }, tab === 'origin' ? 'Set Origin' : 'Edit Sequence Properties');
+        if (updated.topology === 'circular' && originValid && parsedOrigin1 !== 1 && seqLen > 0) {
+          updated = rotateOrigin(updated, parsedOrigin1 - 1);
+        }
+
+        if (flipOnApply && seqLen > 0) {
+          updated = reverseComplementRecord(updated);
+        }
+
+        return updated;
+      }, tab === 'origin' ? 'Set Origin' : 'Edit Sequence Properties');
+
+      app.flash(
+        tab === 'origin' && parsedOrigin1 !== 1
+          ? `Rotated circular origin to base ${parsedOrigin1.toLocaleString('en-US')}`
+          : `Updated properties for ${nameChanged ? name : current.name}`,
+      );
+    }
 
     app.closeSheet();
-    app.flash(
-      tab === 'origin' && parsedOrigin1 !== 1
-        ? `Rotated circular origin to base ${parsedOrigin1.toLocaleString('en-US')}`
-        : `Updated properties for ${name.trim() || doc.record.name}`,
-    );
   };
 
   return (
@@ -216,8 +250,8 @@ export function SequencePropertiesSheet({ open, doc, initialTab = 'properties' }
       }
       primaryAction={{
         label: 'Apply Properties',
-        onAction: applyChanges,
-        disabled: !doc || !originValid,
+        onAction: () => void applyChanges(),
+        disabled: !doc || !originValid || !nameValidation.valid,
       }}
       width={540}
     >
@@ -236,7 +270,11 @@ export function SequencePropertiesSheet({ open, doc, initialTab = 'properties' }
 
         {tab === 'properties' ? (
           <>
-            <Field label="Sequence Name">
+            <Field
+              label="Sequence Name"
+              hint="A–Z, a–z, 0–9, - and _ only (no spaces; syncs file name)"
+              error={!nameValidation.valid ? nameValidation.message : undefined}
+            >
               <TextField value={name} onValueChange={setName} placeholder="Plasmid or sequence name" />
             </Field>
             <div className={styles.row}>

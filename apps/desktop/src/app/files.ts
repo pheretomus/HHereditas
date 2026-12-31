@@ -3,10 +3,18 @@
  * SnapGene, the Save / Save As flow and the recent-files list.
  */
 import type { Feature, SeqRecord } from '@hhereditas/core';
-import { featureLabel, parseAny, writeFasta, writeGenbank, writeSnapGeneWithWarnings } from '@hhereditas/core';
+import {
+  featureLabel,
+  parseAny,
+  sanitizePlasmidName,
+  validatePlasmidName,
+  writeFasta,
+  writeGenbank,
+  writeSnapGeneWithWarnings,
+} from '@hhereditas/core';
 import { platform, extensionOf, type OpenedFile, type SaveTarget } from '../platform';
 import { primerSites } from '../state/analysis';
-import { fileNameOf, stripExtension, writableFormat, type FileFormat } from '../state/documents';
+import { fileNameOf, isDirty, stripExtension, writableFormat, type FileFormat } from '../state/documents';
 import { useSettings } from '../state/settings';
 import { getActiveDocument, useApp } from '../state/store';
 
@@ -107,8 +115,117 @@ export function serialize(record: SeqRecord, format: FileFormat): Serialized {
 
 /** Default file name for a document in a format. */
 export function defaultFileName(name: string, format: FileFormat): string {
-  const base = stripExtension(name).replace(/[\\/:*?"<>|]+/g, '_').trim() || 'Untitled';
+  const base = sanitizePlasmidName(stripExtension(name));
   return `${base}.${extensionOf(format)}`;
+}
+
+/** Extract the trailing extension including its leading dot (e.g. ".dna"), or "" if absent. */
+function extensionWithDot(fileName: string): string {
+  const m = fileName.match(/(\.[^./\\]+)$/);
+  return m ? m[1] : '';
+}
+
+/** Replace only the final file-name component of `filePath`, preserving its directory and separator. */
+export function siblingFilePath(filePath: string, newFileName: string): string {
+  const sepIdx = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+  if (sepIdx < 0) return newFileName;
+  return `${filePath.slice(0, sepIdx + 1)}${newFileName}`;
+}
+
+/** Build the synchronized file name for `newName` while preserving the document's existing extension. */
+export function syncedFileName(currentFileName: string | null, newName: string): string | null {
+  if (!currentFileName) return null;
+  const ext = extensionWithDot(currentFileName);
+  return `${newName}${ext}`;
+}
+
+/**
+ * Rename a plasmid/sequence and synchronize its file name (including renaming the file on disk in
+ * the desktop app when the document is backed by a local path). Enforces coding-safe and Windows
+ * filename rules via {@link validatePlasmidName}.
+ */
+export async function renameDocument(
+  newName: string,
+  docId: string | null = getActiveDocument()?.id ?? null,
+): Promise<boolean> {
+  const app = useApp.getState();
+  const doc = app.documents.find((d) => d.id === docId);
+  if (!doc) return false;
+
+  const check = validatePlasmidName(newName);
+  if (!check.valid) {
+    app.flash(check.message ?? 'Invalid plasmid name', 'error');
+    return false;
+  }
+
+  const nextFileName = syncedFileName(doc.fileName, newName);
+  const nextFilePath = doc.filePath && nextFileName ? siblingFilePath(doc.filePath, nextFileName) : doc.filePath;
+
+  if (newName === doc.record.name && nextFileName === doc.fileName && nextFilePath === doc.filePath) {
+    return true;
+  }
+
+  if (nextFilePath) {
+    const conflict = app.documents.find(
+      (d) => d.id !== doc.id && d.filePath !== null && d.filePath.toLowerCase() === nextFilePath.toLowerCase(),
+    );
+    if (conflict) {
+      app.flash(`Another open document already uses ${nextFileName ?? nextFilePath}`, 'error');
+      return false;
+    }
+  }
+
+  const wasClean = !isDirty(doc);
+  if (doc.filePath && nextFilePath && doc.filePath !== nextFilePath && platform.renameFile) {
+    try {
+      await platform.renameFile(doc.filePath, nextFilePath);
+    } catch (e) {
+      app.flash(`Could not rename file: ${e instanceof Error ? e.message : String(e)}`, 'error');
+      return false;
+    }
+  }
+
+  const nextRecord: SeqRecord = doc.record.name === newName ? doc.record : { ...doc.record, name: newName };
+  let markClean = false;
+
+  if (wasClean && doc.filePath && nextFilePath && nextFileName) {
+    if (doc.format === 'snapgene') {
+      // SnapGene `.dna` files derive the sequence name from the filename itself, so renaming the
+      // file on disk already keeps the saved file in sync without rewriting untouched packets.
+      markClean = true;
+    } else if (doc.format === 'genbank' || doc.format === 'fasta') {
+      // GenBank LOCUS and FASTA headers store the sequence name inside the file; rewrite when clean.
+      try {
+        const { data } = serialize(nextRecord, doc.format);
+        await platform.writeFile({ path: nextFilePath, name: nextFileName, format: doc.format }, data);
+        markClean = true;
+      } catch (e) {
+        useApp.getState().flash(
+          `Renamed file to ${nextFileName}, but could not update header on disk: ${e instanceof Error ? e.message : String(e)}`,
+          'error',
+        );
+      }
+    }
+  }
+
+  useApp.getState().renameDocumentRecord(doc.id, {
+    name: newName,
+    filePath: nextFilePath,
+    fileName: nextFileName,
+    markClean,
+  });
+
+  if (doc.filePath && nextFilePath && nextFileName) {
+    useSettings.getState().renameRecent(doc.filePath, {
+      path: nextFilePath,
+      name: nextFileName,
+      length: nextRecord.seq.length,
+      topology: nextRecord.topology,
+    });
+  }
+
+  useApp.getState().flash(nextFileName ? `Renamed to ${nextFileName}` : `Renamed to ${newName}`);
+  return true;
 }
 
 // The browser has no save dialog: the app shows its own Save As sheet and resolves this.

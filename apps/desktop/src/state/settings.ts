@@ -106,6 +106,7 @@ function load(): Settings {
 interface SettingsStore extends Settings {
   update: (patch: Partial<Settings>) => void;
   addRecent: (entry: Omit<RecentEntry, 'openedAt'>) => void;
+  renameRecent: (oldPath: string, entry: Omit<RecentEntry, 'openedAt'>) => void;
   clearRecent: () => void;
 }
 
@@ -116,14 +117,19 @@ export const useSettings = create<SettingsStore>()((set, get) => ({
     const rest = get().recentFiles.filter((r) => r.path !== entry.path);
     set({ recentFiles: [{ ...entry, openedAt: Date.now() }, ...rest].slice(0, RECENT_LIMIT) });
   },
+  renameRecent: (oldPath, entry) => {
+    const rest = get().recentFiles.filter((r) => r.path !== oldPath && r.path !== entry.path);
+    set({ recentFiles: [{ ...entry, openedAt: Date.now() }, ...rest].slice(0, RECENT_LIMIT) });
+  },
   clearRecent: () => set({ recentFiles: [] }),
 }));
 
 /** Only the persisted fields of the store. */
 function persisted(s: SettingsStore): Settings {
-  const { update: _u, addRecent: _a, clearRecent: _c, ...rest } = s;
+  const { update: _u, addRecent: _a, renameRecent: _r, clearRecent: _c, ...rest } = s;
   void _u;
   void _a;
+  void _r;
   void _c;
   return rest;
 }

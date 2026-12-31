@@ -7,7 +7,14 @@
  * components, so hover and selection changes only re-render small overlays.
  */
 import type { EnzymeSite, Orf, PrimerBindingSite, Range, SeqRecord, Topology } from '@hhereditas/core';
-import { featureLength, mod, normalizeRange } from '@hhereditas/core';
+import {
+  MAX_PLASMID_NAME_LENGTH,
+  featureLength,
+  mod,
+  normalizeRange,
+  sanitizePlasmidName,
+  validatePlasmidName,
+} from '@hhereditas/core';
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -77,6 +84,10 @@ export interface CircularMapProps {
   onEnzymeClick?: (site: EnzymeSite) => void;
   onPrimerClick?: (primerId: string, info: FeatureClickInfo) => void;
   onContextMenu?: (target: MapTarget, event: ReactMouseEvent) => void;
+  /** Called when the user renames the plasmid from the centre of the map. Return false to keep editing open. */
+  onRename?: (name: string) => void | boolean | Promise<void | boolean>;
+  /** Custom validator for the inline centre name editor (defaults to validatePlasmidName). */
+  validateName?: (name: string) => { valid: boolean; message?: string };
   /** Layers to draw; each defaults to visible when its data is given. */
   show?: MapShowOptions;
   className?: string;
@@ -258,6 +269,8 @@ export function CircularMap(props: CircularMapProps) {
     onEnzymeClick,
     onPrimerClick,
     onContextMenu,
+    onRename,
+    validateName,
     show,
     className,
     rotation = 0,
@@ -397,6 +410,70 @@ export function CircularMap(props: CircularMapProps) {
 
   const pressRef = useRef<Press | null>(null);
   const suppressClickRef = useRef(false);
+
+  // ---- Inline centre plasmid rename -------------------------------------------------
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const renameFormRef = useRef<HTMLDivElement>(null);
+  const cancellingRenameRef = useRef(false);
+
+  useEffect(() => {
+    setEditingName(false);
+    setSavingName(false);
+  }, [record.id]);
+
+  useEffect(() => {
+    if (!editingName) return;
+    const input = renameInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [editingName]);
+
+  const activeValidator = validateName ?? validatePlasmidName;
+  const nameValidation = useMemo(
+    () => (editingName ? activeValidator(draftName) : { valid: true }),
+    [editingName, activeValidator, draftName],
+  );
+  const sanitizedSuggestion = useMemo(() => {
+    if (!editingName || nameValidation.valid) return null;
+    const fixed = sanitizePlasmidName(draftName);
+    if (!fixed || fixed === draftName) return null;
+    return activeValidator(fixed).valid ? fixed : null;
+  }, [editingName, nameValidation.valid, draftName, activeValidator]);
+
+  const beginRename = () => {
+    if (!onRename) return;
+    cancellingRenameRef.current = false;
+    setDraftName(record.name);
+    setEditingName(true);
+    updateHover(null);
+  };
+
+  const cancelRename = () => {
+    cancellingRenameRef.current = true;
+    setEditingName(false);
+    setSavingName(false);
+  };
+
+  const commitRename = async () => {
+    if (!onRename || savingName) return;
+    const check = activeValidator(draftName);
+    if (draftName === record.name && check.valid) {
+      setEditingName(false);
+      return;
+    }
+    if (!check.valid) return;
+    setSavingName(true);
+    try {
+      const ok = await onRename(draftName);
+      if (ok !== false) setEditingName(false);
+    } finally {
+      setSavingName(false);
+    }
+  };
 
   /**
    * Pointer position in layout (viewBox) coordinates. Equal to the position in the element
@@ -587,6 +664,7 @@ export function CircularMap(props: CircularMapProps) {
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (editingName) return;
     if (e.key === 'Escape' && selRef.current) {
       e.stopPropagation();
       emit(null);
@@ -595,6 +673,23 @@ export function CircularMap(props: CircularMapProps) {
 
   const L = model.length;
   const scaled = !!geom && (geom.width !== containerSize.width || geom.height !== containerSize.height);
+  const centreOverlay = useMemo(() => {
+    if (!geom || !onRename) return null;
+    const hasContainer = containerSize.width > 0 && containerSize.height > 0;
+    const s =
+      scaled && hasContainer
+        ? Math.min(containerSize.width / geom.width, containerSize.height / geom.height)
+        : 1;
+    const ox = scaled && hasContainer ? (containerSize.width - geom.width * s) / 2 : 0;
+    const oy = scaled && hasContainer ? (containerSize.height - geom.height * s) / 2 : 0;
+    const x = ox + geom.cx * s;
+    const y = oy + (geom.centre.nameY - geom.centre.nameSize * 0.34) * s;
+    const nameW = Math.max(56, geom.centre.nameWidth * s + 34);
+    const nameH = Math.max(22, geom.centre.nameSize * s * 1.45);
+    const editorW = Math.max(184, Math.min(280, Math.round(geom.centreRadius * s * 1.75)));
+    const fontSize = Math.max(11, Math.min(18, geom.centre.nameSize * s));
+    return { x, y, nameW, nameH, editorW, fontSize };
+  }, [geom, onRename, scaled, containerSize.width, containerSize.height]);
   const nFeatures = record.features.length;
   const ariaLabel = `Plasmid map of ${record.name || 'Untitled'}, ${formatBp(L)}${
     record.topology === 'linear' ? ', linear' : ''
@@ -658,7 +753,7 @@ export function CircularMap(props: CircularMapProps) {
           <SelectionUnderlay geom={geom} selection={sel} idPrefix={idPrefix} />
           <LeaderLayer placement={placement} />
           {hoverProps && <HoverLabelLayer {...hoverProps} />}
-          <ShapeLayer geom={geom} idPrefix={idPrefix} />
+          <ShapeLayer geom={geom} idPrefix={idPrefix} hideCentreName={editingName} />
           {showAlignments && record.alignedSequences && record.alignedSequences.length > 0 && (
             <AlignedArcLayer geom={geom} alignedSequences={record.alignedSequences} />
           )}
@@ -666,6 +761,132 @@ export function CircularMap(props: CircularMapProps) {
           <SelectionOverlay geom={geom} selection={sel} />
           {hoverProps && <HoverShapeLayer {...hoverProps} />}
         </svg>
+      )}
+      {geom && centreOverlay && !editingName && (
+        <button
+          type="button"
+          className={styles.centreRenameBtn}
+          style={{
+            left: centreOverlay.x,
+            top: centreOverlay.y,
+            width: centreOverlay.nameW,
+            height: centreOverlay.nameH,
+          }}
+          title="Click to rename plasmid"
+          aria-label={`Rename plasmid ${record.name || 'Untitled'}`}
+          data-testid="circular-centre-rename-btn"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            beginRename();
+          }}
+        >
+          <span className={styles.centreRenameGlyph} aria-hidden="true">
+            <svg width="11" height="11" viewBox="0 0 16 16" fill="none">
+              <path
+                d="M11.6 2.1a1.5 1.5 0 0 1 2.12 2.12l-7.8 7.8-3.02.9.9-3.02 7.8-7.8Z"
+                stroke="currentColor"
+                strokeWidth="1.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
+        </button>
+      )}
+      {geom && centreOverlay && editingName && (
+        <div
+          ref={renameFormRef}
+          className={styles.centreRenameForm}
+          style={{
+            left: centreOverlay.x,
+            top: centreOverlay.y,
+            width: centreOverlay.editorW,
+          }}
+          data-testid="circular-centre-rename-form"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onBlur={(e) => {
+            if (cancellingRenameRef.current || savingName) return;
+            if (renameFormRef.current?.contains(e.relatedTarget as Node | null)) return;
+            if (draftName !== record.name && nameValidation.valid) {
+              void commitRename();
+            } else {
+              setEditingName(false);
+            }
+          }}
+        >
+          <div className={styles.centreRenameRow}>
+            <input
+              ref={renameInputRef}
+              type="text"
+              className={cn(styles.centreRenameInput, !nameValidation.valid && styles.centreRenameInputInvalid)}
+              style={{ fontSize: centreOverlay.fontSize }}
+              value={draftName}
+              maxLength={MAX_PLASMID_NAME_LENGTH + 16}
+              disabled={savingName}
+              spellCheck={false}
+              autoComplete="off"
+              aria-label="Plasmid name"
+              aria-invalid={!nameValidation.valid}
+              onChange={(e) => setDraftName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void commitRename();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  cancelRename();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className={cn(styles.centreRenameAction, styles.centreRenameActionConfirm)}
+              title="Rename plasmid & file (Enter)"
+              aria-label="Confirm rename"
+              disabled={!nameValidation.valid || savingName}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void commitRename()}
+            >
+              ✓
+            </button>
+            <button
+              type="button"
+              className={styles.centreRenameAction}
+              title="Cancel (Esc)"
+              aria-label="Cancel rename"
+              disabled={savingName}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={cancelRename}
+            >
+              ✕
+            </button>
+          </div>
+          {!nameValidation.valid ? (
+            <div className={styles.centreRenameError} role="alert">
+              <span>{nameValidation.message}</span>
+              {sanitizedSuggestion && (
+                <button
+                  type="button"
+                  className={styles.centreRenameFixBtn}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setDraftName(sanitizedSuggestion);
+                    renameInputRef.current?.focus();
+                  }}
+                >
+                  Use {sanitizedSuggestion}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className={styles.centreRenameHint}>A–Z, 0–9, - and _ only · syncs file name</div>
+          )}
+        </div>
       )}
       {geom && hover && (
         <div ref={tooltipRef} className={styles.tooltip} role="tooltip">
@@ -806,7 +1027,15 @@ const AlignedArcLayer = memo(function AlignedArcLayer({
   );
 });
 
-const ShapeLayer = memo(function ShapeLayer({ geom, idPrefix }: { geom: MapGeometry; idPrefix: string }) {
+const ShapeLayer = memo(function ShapeLayer({
+  geom,
+  idPrefix,
+  hideCentreName = false,
+}: {
+  geom: MapGeometry;
+  idPrefix: string;
+  hideCentreName?: boolean;
+}) {
   const { cx, ruler, centre } = geom;
   const empty = geom.model.length <= 0;
   const withCurved = geom.features.filter((f) => f.inside || f.below);
@@ -896,7 +1125,7 @@ const ShapeLayer = memo(function ShapeLayer({ geom, idPrefix }: { geom: MapGeome
         </g>
       )}
       <g pointerEvents="none">
-        {centre.name && (
+        {!hideCentreName && centre.name && (
           <text className={styles.centreName} x={cx} y={centre.nameY} style={{ fontSize: centre.nameSize }}>
             {centre.name}
           </text>

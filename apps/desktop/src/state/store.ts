@@ -111,6 +111,11 @@ export interface AppState {
   undo: () => void;
   redo: () => void;
   markSaved: (id: string, saved: { record: SeqRecord; filePath: string | null; fileName: string; format: FileFormat }) => void;
+  /** Synchronize a document's record name and file metadata after renaming the plasmid/file. */
+  renameDocumentRecord: (
+    id: string,
+    next: { name: string; filePath: string | null; fileName: string | null; markClean?: boolean },
+  ) => void;
   dismissWarnings: (id: string) => void;
   openSheet: (sheet: SheetId, options?: SheetOptions) => void;
   setClosePrompt: (prompt: ClosePrompt | null) => void;
@@ -265,6 +270,20 @@ export const useApp = create<AppState>()((set, get) => ({
         fileName: saved.fileName,
         format: saved.format,
       })),
+    ),
+
+  renameDocumentRecord: (id, next) =>
+    set((s) =>
+      updateDoc(s, id, (d) => {
+        const nextRecord = d.record.name === next.name ? d.record : { ...d.record, name: next.name };
+        return {
+          ...d,
+          record: nextRecord,
+          ...(next.markClean ? { savedRecord: nextRecord } : {}),
+          filePath: next.filePath,
+          fileName: next.fileName,
+        };
+      }),
     ),
 
   dismissWarnings: (id) => set((s) => updateDoc(s, id, (d) => ({ ...d, warnings: [] }))),

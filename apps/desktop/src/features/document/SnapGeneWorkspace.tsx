@@ -86,14 +86,15 @@ import {
   Copy,
   Eye,
   EyeOff,
+  FileCode2,
   FilePlus,
   FolderOpen,
   GitCompareArrows,
   Hash,
+  Image,
   Info,
   MapPin,
   Minus,
-  PanelLeft,
   Pencil,
   Plus,
   Printer,
@@ -139,6 +140,7 @@ import {
   saveDocument,
   selectedText,
 } from "../../app/commands";
+import { exportMapImage, type MapExportFormat } from "../../app/exportMap";
 import { openFiles } from "../../app/files";
 import { SAMPLES } from "../../app/samples";
 import {
@@ -455,6 +457,27 @@ export function SnapGeneWorkspace({
   const alignSplitRef = useRef<HTMLDivElement>(null);
   // the panel's info column is as wide as everything left of the canvas (the side panel and its border)
   const canvasAreaRef = useRef<HTMLDivElement>(null);
+
+  const handleExportMap = (format: MapExportFormat) =>
+    exportMapImage({
+      format,
+      record: shownDoc.record,
+      fileName: doc.fileName,
+      mapMode,
+      enzymeSites,
+      primerSites: shownPrimerSites,
+      orfs,
+      show: {
+        enzymes: layerShow.enzymes ?? true,
+        features: layerShow.features ?? true,
+        primers: layerShow.primers ?? true,
+        orfs: layerShow.orfs ?? true,
+        alignments: layerShow.alignments ?? true,
+        lengths: layerShow.lengths ?? false,
+        primerLocations: layerShow.primerLocations ?? false,
+      },
+      container: canvasAreaRef.current,
+    });
   const [traceInfoWidth, setTraceInfoWidth] = useState(0);
   useLayoutEffect(() => {
     const el = canvasAreaRef.current;
@@ -1085,6 +1108,23 @@ export function SnapGeneWorkspace({
                     onSelect={() => void exportDocument("fasta")}
                   >
                     FASTA (.fa / .fasta)…
+                  </MenuItem>
+                </MenuSubContent>
+              </MenuSub>
+              <MenuSub>
+                <MenuSubTrigger icon={<Image />}>Export Map</MenuSubTrigger>
+                <MenuSubContent>
+                  <MenuItem
+                    icon={<Image />}
+                    onSelect={() => void handleExportMap("png")}
+                  >
+                    Export Map (.png)
+                  </MenuItem>
+                  <MenuItem
+                    icon={<FileCode2 />}
+                    onSelect={() => void handleExportMap("svg")}
+                  >
+                    Export Map (.svg)
                   </MenuItem>
                 </MenuSubContent>
               </MenuSub>
@@ -1771,6 +1811,50 @@ export function SnapGeneWorkspace({
             </MenuTrigger>
             <MenuContent align="start">
               <MenuItem
+                icon={<Sparkles />}
+                onSelect={() => detectCommonFeaturesCommand()}
+              >
+                Detect Common Features
+              </MenuItem>
+              <MenuSub>
+                <MenuSubTrigger icon={<Combine />}>Clone</MenuSubTrigger>
+                <MenuSubContent>
+                  <MenuItem onSelect={() => app.openSheet("clone-restriction")}>
+                    Restriction Cloning…
+                  </MenuItem>
+                  <MenuItem onSelect={() => app.openSheet("clone-gibson")}>
+                    Gibson Assembly…
+                  </MenuItem>
+                  <MenuItem onSelect={() => app.openSheet("clone-golden-gate")}>
+                    Golden Gate Assembly…
+                  </MenuItem>
+                  <MenuItem onSelect={() => app.openSheet("clone-infusion")}>
+                    In-Fusion Cloning…
+                  </MenuItem>
+                  <MenuItem onSelect={() => app.openSheet("clone-topo")}>
+                    TOPO / TA Cloning…
+                  </MenuItem>
+                  <MenuSeparator />
+                  <MenuItem onSelect={() => app.openSheet("clone-pcr")}>
+                    PCR…
+                  </MenuItem>
+                  <MenuItem onSelect={() => app.openSheet("clone-mutagenesis")}>
+                    Site-Directed Mutagenesis…
+                  </MenuItem>
+                  <MenuItem onSelect={() => app.openSheet("clone-anneal-oligos")}>
+                    Anneal Oligos…
+                  </MenuItem>
+                </MenuSubContent>
+              </MenuSub>
+              <MenuItem
+                icon={<AlignVerticalSpaceAround />}
+                shortcut="Mod+D"
+                onSelect={() => app.openSheet("digest")}
+              >
+                Digest &amp; Gel…
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem
                 icon={<GitCompareArrows />}
                 onSelect={() => {
                   setLeftPanelOpen(true);
@@ -1796,12 +1880,6 @@ export function SnapGeneWorkspace({
               >
                 Show Open Reading Frames (ORFs)
               </MenuCheckboxItem>
-              <MenuItem
-                icon={<Sparkles />}
-                onSelect={() => detectCommonFeaturesCommand()}
-              >
-                Auto-Annotate Common Features
-              </MenuItem>
               <MenuSeparator />
               <MenuItem
                 shortcut="Mod+G"
@@ -1871,35 +1949,9 @@ export function SnapGeneWorkspace({
 
         {/* =====================================================================
             ROW 2: SnapGene Document Tab Strip
-            [◧] [📁] | [🧬 TALED_Right... ×] [+]
+            [🧬 TALED_Right... ×] [+]
            ===================================================================== */}
         <div className={styles.tabStrip} data-tauri-drag-region="deep">
-          <Tooltip
-            content={leftPanelOpen ? "Hide Side Panel" : "Show Side Panel"}
-          >
-            <button
-              type="button"
-              className={cx(
-                styles.stripIconBtn,
-                leftPanelOpen && styles.stripIconBtnActive,
-              )}
-              aria-label="Toggle Side Panel"
-              onClick={() => setLeftPanelOpen((v) => !v)}
-            >
-              <PanelLeft />
-            </button>
-          </Tooltip>
-          <Tooltip content="Open File… (Ctrl+O)">
-            <button
-              type="button"
-              className={styles.stripIconBtn}
-              aria-label="Open File"
-              onClick={() => void openWithDialog()}
-            >
-              <FolderOpen />
-            </button>
-          </Tooltip>
-
           <div
             className={styles.docTabs}
             role="tablist"
@@ -1954,7 +2006,7 @@ export function SnapGeneWorkspace({
 
         {/* =====================================================================
             ROW 3: SnapGene Icon-Over-Text Action Toolbar
-            Save | Undo | Redo | Cut | Copy | Paste | Print  ||  Detect | Clone | Gel  ...  <Name>.dna (N bp) | Info
+            Save [▾] | Undo | Redo | Cut | Copy | Paste | Print  ...  <Name>.dna (N bp) | Info
            ===================================================================== */}
         <div
           className={styles.actionToolbar}
@@ -1962,16 +2014,56 @@ export function SnapGeneWorkspace({
           role="toolbar"
           aria-label="Document actions"
         >
-          <button
-            type="button"
-            className={styles.toolBtn}
-            onClick={() => void saveDocument()}
-          >
-            <Save />
-            <span className={styles.toolBtnLabel}>
-              Save <ChevronDown />
-            </span>
-          </button>
+          <div className={styles.splitToolGroup}>
+            <button
+              type="button"
+              className={cx(styles.toolBtn, styles.splitToolMain)}
+              onClick={() => void saveDocument()}
+            >
+              <Save />
+              <span className={styles.toolBtnLabel}>Save</span>
+            </button>
+            <Menu modal={false}>
+              <MenuTrigger asChild>
+                <button
+                  type="button"
+                  className={styles.splitToolArrow}
+                  aria-label="Save options"
+                  title="Save and export map options"
+                >
+                  <ChevronDown />
+                </button>
+              </MenuTrigger>
+              <MenuContent align="start">
+                <MenuItem
+                  icon={<Save />}
+                  shortcut="Mod+S"
+                  onSelect={() => void saveDocument()}
+                >
+                  Save
+                </MenuItem>
+                <MenuItem
+                  shortcut="Shift+Mod+S"
+                  onSelect={() => void saveDocument(undefined, true)}
+                >
+                  Save As…
+                </MenuItem>
+                <MenuSeparator />
+                <MenuItem
+                  icon={<Image />}
+                  onSelect={() => void handleExportMap("png")}
+                >
+                  Export Map (.png)
+                </MenuItem>
+                <MenuItem
+                  icon={<FileCode2 />}
+                  onSelect={() => void handleExportMap("svg")}
+                >
+                  Export Map (.svg)
+                </MenuItem>
+              </MenuContent>
+            </Menu>
+          </div>
           <button
             type="button"
             className={styles.toolBtn}
@@ -2006,9 +2098,7 @@ export function SnapGeneWorkspace({
             onClick={() => void copySelection()}
           >
             <Copy />
-            <span className={styles.toolBtnLabel}>
-              Copy <ChevronDown />
-            </span>
+            <span className={styles.toolBtnLabel}>Copy</span>
           </button>
           <button
             type="button"
@@ -2026,69 +2116,6 @@ export function SnapGeneWorkspace({
             <Printer />
             <span className={styles.toolBtnLabel}>Print</span>
           </button>
-
-          <span className={styles.toolbarDivider} aria-hidden />
-
-          {/* HHereditas Quick Molecular Biology Buttons */}
-          <Tooltip content="Auto-detect SnapGene common features, tags &amp; protease sites">
-            <button
-              type="button"
-              className={styles.toolBtn}
-              onClick={() => detectCommonFeaturesCommand()}
-            >
-              <Sparkles />
-              <span className={styles.toolBtnLabel}>Detect</span>
-            </button>
-          </Tooltip>
-
-          <Menu modal={false}>
-            <MenuTrigger asChild>
-              <button type="button" className={styles.toolBtn}>
-                <Combine />
-                <span className={styles.toolBtnLabel}>
-                  Clone <ChevronDown />
-                </span>
-              </button>
-            </MenuTrigger>
-            <MenuContent align="start">
-              <MenuItem onSelect={() => app.openSheet("clone-restriction")}>
-                Restriction Cloning…
-              </MenuItem>
-              <MenuItem onSelect={() => app.openSheet("clone-gibson")}>
-                Gibson Assembly…
-              </MenuItem>
-              <MenuItem onSelect={() => app.openSheet("clone-golden-gate")}>
-                Golden Gate Assembly…
-              </MenuItem>
-              <MenuItem onSelect={() => app.openSheet("clone-infusion")}>
-                In-Fusion Cloning…
-              </MenuItem>
-              <MenuItem onSelect={() => app.openSheet("clone-topo")}>
-                TOPO / TA Cloning…
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem onSelect={() => app.openSheet("clone-pcr")}>
-                PCR…
-              </MenuItem>
-              <MenuItem onSelect={() => app.openSheet("clone-mutagenesis")}>
-                Site-Directed Mutagenesis…
-              </MenuItem>
-              <MenuItem onSelect={() => app.openSheet("clone-anneal-oligos")}>
-                Anneal Oligos…
-              </MenuItem>
-            </MenuContent>
-          </Menu>
-
-          <Tooltip content="Simulate Restriction Digest &amp; Agarose Gel">
-            <button
-              type="button"
-              className={styles.toolBtn}
-              onClick={() => app.openSheet("digest")}
-            >
-              <AlignVerticalSpaceAround />
-              <span className={styles.toolBtnLabel}>Gel</span>
-            </button>
-          </Tooltip>
 
           <div className={styles.toolbarRight}>
             <div className={styles.docHeaderTitle}>

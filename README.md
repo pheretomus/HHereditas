@@ -36,7 +36,7 @@ Prebuilt desktop installers for Windows, macOS, and Linux are published on the [
 ## Features
 
 ### Sequence Visualization & Editing
-- **Circular Plasmid Map, Linear Map & Split View**: Synchronized zoom, selection, rotation, enzyme labels, feature arrows, primer bindings, and ORF tracks.
+- **Circular Plasmid Map, Linear Map & Split View**: Synchronized zoom, selection, rotation, enzyme labels, feature arrows, primer bindings, ORF tracks, inline centre plasmid renaming (with Windows/coding-safe validation & automatic file-name sync), and standalone **Export Map (`.png` / `.svg`)**.
 - **Virtualized Double-Stranded Sequence View**: Handles large genomes smoothly with 6-frame translations, ORF detection, base numbering, and SnapGene-compatible per-strand **Color Bases** highlighting.
 - **Interactive Tables**: Dedicated tabs for **Map**, **Sequence**, **Enzymes** (including per-document enzyme sets and show/hide enzymes), **Features**, **Primers**, and **History**.
 - **Light & Dark Themes** with native OS file associations, drag-and-drop opening, and single-instance window management.

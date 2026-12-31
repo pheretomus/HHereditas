@@ -32,20 +32,28 @@ function pickFiles(): Promise<OpenedFile[]> {
   });
 }
 
-function download(target: SaveTarget, data: Uint8Array | string) {
+function downloadBlob(fileName: string, mimeType: string, data: Uint8Array | string) {
   const blob =
     typeof data === 'string'
-      ? new Blob([data], { type: 'text/plain;charset=utf-8' })
-      : new Blob([data.slice().buffer as ArrayBuffer], { type: 'application/octet-stream' });
+      ? new Blob([data], { type: mimeType })
+      : new Blob([data.slice().buffer as ArrayBuffer], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = target.name;
+  a.download = fileName;
   a.style.display = 'none';
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+function download(target: SaveTarget, data: Uint8Array | string) {
+  downloadBlob(
+    target.name,
+    typeof data === 'string' ? 'text/plain;charset=utf-8' : 'application/octet-stream',
+    data,
+  );
 }
 
 export const browserPlatform: PlatformApi = {
@@ -54,6 +62,10 @@ export const browserPlatform: PlatformApi = {
   readPath: () => Promise.reject(new Error('Opening files by path needs the desktop app')),
   chooseSaveTarget: () => Promise.resolve(undefined),
   writeFile: async (target, data) => download(target, data),
+  saveExportedFile: async ({ defaultName, mimeType, data }) => {
+    downloadBlob(defaultName, mimeType, data);
+    return defaultName;
+  },
   setTitle: (title) => {
     document.title = title;
   },

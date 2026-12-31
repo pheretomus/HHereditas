@@ -37,6 +37,7 @@ import type { DocumentState } from '../../state/documents';
 import { useSettings } from '../../state/settings';
 import { getActiveDocument, useApp } from '../../state/store';
 import { colorBasesCommand, deleteFeatureCommand, deletePrimerCommand, openSelectionAsDocument, copySelection } from '../../app/commands';
+import { renameDocument } from '../../app/files';
 import styles from './DocumentView.module.css';
 
 export interface DocumentLayerShow {
@@ -281,6 +282,7 @@ export function DocumentView({
         onEnzymeClick={onEnzymeClick}
         onPrimerClick={onPrimerClick}
         onContextMenu={onContextMenu}
+        onRename={(nextName) => renameDocument(nextName, doc.id)}
         show={mapShow}
       />
     ) : (

@@ -75,36 +75,6 @@
   gap: 4px;
 }
 
-.stripIconBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: #47544c;
-  cursor: default;
-}
-
-.stripIconBtn:hover {
-  background: #e9e9e9;
-  color: #111814;
-}
-
-.stripIconBtnActive {
-  background: var(--hh-accent-soft);
-  border-color: rgba(12, 79, 48, 0.32);
-  color: var(--hh-accent);
-}
-
-.stripIconBtn :where(svg) {
-  width: 14px;
-  height: 14px;
-}
-
 .docTabs {
   display: flex;
   flex: 1 1 auto;
@@ -292,6 +262,56 @@
 .toolBtnLabel :where(svg) {
   width: 10px;
   height: 10px;
+}
+
+.splitToolGroup {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 5px;
+}
+
+.splitToolMain {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  min-width: 38px;
+  padding: 3px 5px 3px 7px;
+}
+
+.splitToolArrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-left: 1px solid transparent;
+  border-radius: 0 5px 5px 0;
+  background: transparent;
+  color: #2b352f;
+  cursor: default;
+}
+
+.splitToolGroup:hover .splitToolArrow,
+.splitToolGroup:hover .splitToolMain {
+  border-color: #dddddd;
+}
+
+.splitToolArrow:hover,
+.splitToolArrow[data-state='open'] {
+  background: #f3f3f3;
+  border-color: #dddddd;
+  color: var(--hh-accent);
+}
+
+.splitToolArrow:active {
+  background: #e9e9e9;
+}
+
+.splitToolArrow :where(svg) {
+  width: 11px;
+  height: 11px;
+  stroke-width: 2;
 }
 
 .toolbarDivider {

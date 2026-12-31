@@ -477,6 +477,8 @@ export interface CentreText {
   name: string;
   nameSize: number;
   nameY: number;
+  /** Measured width of the rendered centre name (px). */
+  nameWidth: number;
   detail: string;
   detailSize: number;
   detailY: number;
@@ -1447,6 +1449,7 @@ function buildGeometry(
     name,
     nameSize,
     nameY: top + nameSize * 0.95,
+    nameWidth: measure(name, nameSize, 600),
     detail,
     detailSize,
     detailY: top + nameSize * 1.25 + detailSize * 1.05,

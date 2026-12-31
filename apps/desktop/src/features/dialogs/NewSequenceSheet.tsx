@@ -1,6 +1,6 @@
 /** New sequence: name, topology and (optionally) pasted bases. */
 import type { Topology } from '@hhereditas/core';
-import { normalizeDna } from '@hhereditas/core';
+import { normalizeDna, validatePlasmidName } from '@hhereditas/core';
 import { Field, SegmentedControl, Sheet, TextField } from '@hhereditas/ui';
 import { useEffect, useState } from 'react';
 import { useApp } from '../../state/store';
@@ -22,11 +22,12 @@ export function NewSequenceSheet({ open }: { open: boolean }) {
   const body = text.replace(/^>.*$/gm, '');
   const clean = normalizeDna(body);
   const invalid = clean.invalid.length > 0;
+  const nameValidation = validatePlasmidName(name);
 
   const create = () => {
-    if (invalid) return;
+    if (invalid || !nameValidation.valid) return;
     const app = useApp.getState();
-    app.newSequence({ name: name.trim() || 'Untitled', seq: clean.seq, topology });
+    app.newSequence({ name, seq: clean.seq, topology });
     app.closeSheet();
   };
 
@@ -38,12 +39,15 @@ export function NewSequenceSheet({ open }: { open: boolean }) {
       }}
       title="New Sequence"
       description="Paste DNA (plain or FASTA) or start empty and type in the sequence view."
-      primaryAction={{ label: 'Create', onAction: create, disabled: invalid }}
+      primaryAction={{ label: 'Create', onAction: create, disabled: invalid || !nameValidation.valid }}
       width={520}
     >
       <div className={styles.form}>
         <div className={styles.row}>
-          <Field label="Name">
+          <Field
+            label="Name"
+            error={!nameValidation.valid ? nameValidation.message : undefined}
+          >
             <TextField value={name} onValueChange={setName} />
           </Field>
           <Field label="Topology">

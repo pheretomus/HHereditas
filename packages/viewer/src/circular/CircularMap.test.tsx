@@ -494,3 +494,75 @@ describe('selection helpers', () => {
     expect(selectionFromOffset(50, L, L)).toEqual({ range: { start: 50, end: 50 + L }, caret: 50 });
   });
 });
+
+describe('CircularMap centre inline rename', () => {
+  it('opens an inline editor when clicking the centre plasmid name and commits valid names on Enter', async () => {
+    const onRename = vi.fn().mockResolvedValue(true);
+    render(<CircularMap record={pFA6a.record} enzymeSites={pFA6a.enzymeSites} onRename={onRename} />);
+
+    const btn = screen.getByTestId('circular-centre-rename-btn');
+    fireEvent.click(btn);
+
+    const input = screen.getByLabelText('Plasmid name') as HTMLInputElement;
+    expect(input.value).toBe('pFA6a-kanMX6');
+
+    fireEvent.change(input, { target: { value: 'pFA6a_GFP-v2' } });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+    });
+
+    expect(onRename).toHaveBeenCalledTimes(1);
+    expect(onRename).toHaveBeenCalledWith('pFA6a_GFP-v2');
+    expect(screen.queryByTestId('circular-centre-rename-form')).toBeNull();
+  });
+
+  it('blocks spaces, disallowed symbols, and Windows reserved names, and offers a one-click Fix', async () => {
+    const onRename = vi.fn().mockResolvedValue(true);
+    render(<CircularMap record={pFA6a.record} onRename={onRename} />);
+
+    fireEvent.click(screen.getByTestId('circular-centre-rename-btn'));
+    const input = screen.getByLabelText('Plasmid name') as HTMLInputElement;
+    const confirmBtn = screen.getByLabelText('Confirm rename') as HTMLButtonElement;
+
+    // Space forbidden
+    fireEvent.change(input, { target: { value: 'pFA6a GFP' } });
+    expect(screen.getByRole('alert').textContent).toContain('Spaces are not allowed');
+    expect(confirmBtn.disabled).toBe(true);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onRename).not.toHaveBeenCalled();
+
+    // Windows reserved name forbidden
+    fireEvent.change(input, { target: { value: 'CON' } });
+    expect(screen.getByRole('alert').textContent).toContain('reserved Windows filename');
+    expect(confirmBtn.disabled).toBe(true);
+
+    // Special chars forbidden + Fix button sanitizes cleanly
+    fireEvent.change(input, { target: { value: 'my plasmid (v1.2)' } });
+    expect(screen.getByRole('alert').textContent).toContain('Spaces are not allowed');
+    const fixBtn = screen.getByRole('button', { name: 'Use my_plasmid_v1_2' });
+    fireEvent.click(fixBtn);
+    expect(input.value).toBe('my_plasmid_v1_2');
+    expect(confirmBtn.disabled).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(confirmBtn);
+    });
+    expect(onRename).toHaveBeenCalledWith('my_plasmid_v1_2');
+  });
+
+  it('cancels on Escape without calling onRename or clearing selection', () => {
+    const onRename = vi.fn();
+    const onSelectionChange = vi.fn();
+    const sel: SequenceSelection = { range: { start: 10, end: 100 }, caret: 100 };
+    render(<CircularMap record={pFA6a.record} selection={sel} onSelectionChange={onSelectionChange} onRename={onRename} />);
+
+    fireEvent.click(screen.getByTestId('circular-centre-rename-btn'));
+    const input = screen.getByLabelText('Plasmid name');
+    fireEvent.change(input, { target: { value: 'pNewName' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+
+    expect(onRename).not.toHaveBeenCalled();
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('circular-centre-rename-form')).toBeNull();
+  });
+});
